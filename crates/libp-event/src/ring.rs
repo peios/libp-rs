@@ -12,7 +12,6 @@
 // matches PSD-003 §5.1's memory-ordering table, which notes the release
 // barriers are no-ops on x86-64.
 
-use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
@@ -68,46 +67,30 @@ impl Ring {
     /// Returns one [`Ring`] per CPU, in CPU order (`rings[0]` is CPU 0).
     /// The caller's effective token must hold `SeSecurityPrivilege`.
     pub fn attach_all() -> Result<Vec<Ring>> {
-        // Probe: a zero-slot call reports the CPU count via ERANGE.
-        let mut probe_fd: i32 = 0;
-        let mut count: i32 = 0;
-        let mut capacity: u64 = 0;
-        let rc = unsafe { raw::attach(&mut probe_fd, &mut count, &mut capacity) };
-        if rc < 0 {
-            let e = Errno::from_raw(rc);
-            if e.raw() != errno::ERANGE {
+        // v0.20 kmes_attach is one fd per cpu_id; enumerate CPUs by
+        // attaching cpu_id 0, 1, ... until the kernel reports EINVAL
+        // (cpu_id past the CPU count). Any other error aborts; rings
+        // mapped so far unmap and close themselves on drop.
+        let mut rings: Vec<Ring> = Vec::new();
+        let mut cpu_id: u32 = 0;
+        loop {
+            let mut capacity: u64 = 0;
+            let rc = unsafe { raw::attach(cpu_id, &mut capacity) };
+            if rc < 0 {
+                let e = Errno::from_raw(rc);
+                if e.raw() == errno::EINVAL {
+                    break;
+                }
                 return Err(Error::Syscall(e));
             }
+            // On success the syscall returns the ring fd. Ring::map closes
+            // the fd itself if mapping fails.
+            rings.push(Ring::map(rc as i32, capacity)?);
+            cpu_id += 1;
         }
-        if count <= 0 {
+
+        if rings.is_empty() {
             return Err(Error::Syscall(Errno::new(errno::EINVAL)));
-        }
-        let n = count as usize;
-
-        // Real call: one fd per CPU.
-        let mut fds: Vec<i32> = vec![0i32; n];
-        let mut count: i32 = n as i32;
-        let mut capacity: u64 = 0;
-        let rc = unsafe { raw::attach(fds.as_mut_ptr(), &mut count, &mut capacity) };
-        if rc < 0 {
-            return Err(Error::Syscall(Errno::from_raw(rc)));
-        }
-        let actual = (count as usize).min(n);
-
-        let mut rings: Vec<Ring> = Vec::with_capacity(actual);
-        for i in 0..actual {
-            let fd = fds[i];
-            match Ring::map(fd, capacity) {
-                Ok(ring) => rings.push(ring),
-                Err(e) => {
-                    // Already-mapped rings drop (unmap + close) themselves;
-                    // close the descriptors we never mapped.
-                    for &leftover in &fds[i..actual] {
-                        unsafe { sys::close(leftover) };
-                    }
-                    return Err(e);
-                }
-            }
         }
         Ok(rings)
     }
@@ -348,6 +331,11 @@ impl Ring {
                 sequence,
                 cpu_id,
                 origin,
+                effective_token_guid: &bytes[kmes::H_EFFECTIVE_TOKEN_GUID
+                    ..kmes::H_EFFECTIVE_TOKEN_GUID + kmes::GUID_SIZE],
+                true_token_guid: &bytes
+                    [kmes::H_TRUE_TOKEN_GUID..kmes::H_TRUE_TOKEN_GUID + kmes::GUID_SIZE],
+                process_guid: &bytes[kmes::H_PROCESS_GUID..kmes::H_PROCESS_GUID + kmes::GUID_SIZE],
                 event_type: &bytes[HDR_BASE..HDR_BASE + type_len],
                 payload: &bytes[header_size as usize..event_size as usize],
             }));

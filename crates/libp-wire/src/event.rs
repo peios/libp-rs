@@ -24,6 +24,11 @@ const H_TIMESTAMP: usize = peios_uapi::KMES_EVENT_TIMESTAMP_NS_OFFSET as usize;
 const H_SEQUENCE: usize = peios_uapi::KMES_EVENT_SEQUENCE_OFFSET as usize;
 const H_CPU_ID: usize = peios_uapi::KMES_EVENT_CPU_ID_OFFSET as usize;
 const H_ORIGIN: usize = peios_uapi::KMES_EVENT_ORIGIN_CLASS_OFFSET as usize;
+const H_EFFECTIVE_TOKEN_GUID: usize =
+    peios_uapi::KMES_EVENT_EFFECTIVE_TOKEN_GUID_OFFSET as usize;
+const H_TRUE_TOKEN_GUID: usize = peios_uapi::KMES_EVENT_TRUE_TOKEN_GUID_OFFSET as usize;
+const H_PROCESS_GUID: usize = peios_uapi::KMES_EVENT_PROCESS_GUID_OFFSET as usize;
+const GUID_SIZE: usize = peios_uapi::KMES_EVENT_GUID_SIZE as usize;
 const H_EVENT_TYPE_LEN: usize = peios_uapi::KMES_EVENT_TYPE_LEN_OFFSET as usize;
 const HDR_BASE: usize = peios_uapi::KMES_EVENT_HEADER_BASE_SIZE as usize;
 
@@ -75,6 +80,14 @@ pub struct EventHeader<'a> {
     pub cpu_id: u16,
     /// The raw origin-class byte; interpret via [`Origin`].
     pub origin: u8,
+    /// GUID (16 bytes) of the effective token at emission time. The null
+    /// GUID (all zero) means identity was unavailable (KACS not initialised
+    /// or no process context).
+    pub effective_token_guid: &'a [u8],
+    /// GUID (16 bytes) of the process's primary token at emission time.
+    pub true_token_guid: &'a [u8],
+    /// GUID (16 bytes) of the emitting process, assigned at fork.
+    pub process_guid: &'a [u8],
     pub event_type: &'a [u8],
     pub payload: &'a [u8],
 }
@@ -95,6 +108,11 @@ impl<'a> EventHeader<'a> {
         let sequence = u64::from_le_bytes(bytes[H_SEQUENCE..H_SEQUENCE + 8].try_into().unwrap());
         let cpu_id = u16::from_le_bytes(bytes[H_CPU_ID..H_CPU_ID + 2].try_into().unwrap());
         let origin = bytes[H_ORIGIN];
+        // GUID ranges sit within HDR_BASE, already bounds-checked above.
+        let effective_token_guid =
+            &bytes[H_EFFECTIVE_TOKEN_GUID..H_EFFECTIVE_TOKEN_GUID + GUID_SIZE];
+        let true_token_guid = &bytes[H_TRUE_TOKEN_GUID..H_TRUE_TOKEN_GUID + GUID_SIZE];
+        let process_guid = &bytes[H_PROCESS_GUID..H_PROCESS_GUID + GUID_SIZE];
         let etlen = u16::from_le_bytes(
             bytes[H_EVENT_TYPE_LEN..H_EVENT_TYPE_LEN + 2]
                 .try_into()
@@ -124,6 +142,9 @@ impl<'a> EventHeader<'a> {
             sequence,
             cpu_id,
             origin,
+            effective_token_guid,
+            true_token_guid,
+            process_guid,
             event_type: &bytes[type_start..type_end],
             payload: &bytes[hdr..total],
         })

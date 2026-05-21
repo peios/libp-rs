@@ -55,6 +55,13 @@ pub fn ring_mapping_size(capacity: u64) -> usize {
 
 pub const HDR_BASE: usize = peios_uapi::KMES_EVENT_HEADER_BASE_SIZE as usize;
 
+// Identity GUID field offsets within the event header (each GUID_SIZE bytes).
+pub const H_EFFECTIVE_TOKEN_GUID: usize =
+    peios_uapi::KMES_EVENT_EFFECTIVE_TOKEN_GUID_OFFSET as usize;
+pub const H_TRUE_TOKEN_GUID: usize = peios_uapi::KMES_EVENT_TRUE_TOKEN_GUID_OFFSET as usize;
+pub const H_PROCESS_GUID: usize = peios_uapi::KMES_EVENT_PROCESS_GUID_OFFSET as usize;
+pub const GUID_SIZE: usize = peios_uapi::KMES_EVENT_GUID_SIZE as usize;
+
 // ---------------------------------------------------------------------------
 // kmes_emit_batch — batch event emission (syscall 1092).
 // ---------------------------------------------------------------------------

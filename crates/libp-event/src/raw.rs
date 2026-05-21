@@ -5,7 +5,7 @@
 // builds on these. `KmesEmitEntry` is re-exported so callers building an
 // `emit_batch` array do not need a separate `peios-uapi` import.
 
-use libp_sys::{syscall3, syscall4};
+use libp_sys::{syscall2, syscall3, syscall4};
 
 pub use crate::abi::KmesEmitEntry;
 
@@ -38,18 +38,19 @@ pub unsafe fn emit(
     }
 }
 
-/// `kmes_attach(fds, count, capacity)`.
+/// `kmes_attach(cpu_id, capacity)`.
 ///
-/// Returns 0 on success or `-errno` (notably `-ERANGE` when the `fds`
-/// buffer is too small — `*count` is then set to the required length).
+/// Attaches to one CPU's ring buffer and returns its file descriptor
+/// (non-negative) on success, or `-errno` — notably `-EINVAL` when `cpu_id`
+/// is greater than or equal to the CPU count. A consumer enumerates CPUs by
+/// calling this with `cpu_id` 0, 1, ... until it returns `-EINVAL`.
 ///
 /// # Safety
-/// `count` must point to a writable `i32` holding the number of slots in
-/// the `fds` buffer; `fds` must point to that many writable `i32`s.
-/// `capacity` must point to a writable `u64`.
+/// `capacity` must point to a writable `u64`; on success the per-CPU ring
+/// capacity in bytes is written there.
 #[inline]
-pub unsafe fn attach(fds: *mut i32, count: *mut i32, capacity: *mut u64) -> i64 {
-    unsafe { syscall3(SYS_KMES_ATTACH, fds as u64, count as u64, capacity as u64) }
+pub unsafe fn attach(cpu_id: u32, capacity: *mut u64) -> i64 {
+    unsafe { syscall2(SYS_KMES_ATTACH, cpu_id as u64, capacity as u64) }
 }
 
 /// `kmes_emit_batch(entries, count, emitted_out)`.
