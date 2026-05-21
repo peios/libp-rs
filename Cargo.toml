@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/msgpack",
+    "crates/libp-errno",
+    "crates/libp-sys",
+    "crates/libp-wire",
+    "crates/libp-sd",
+    "crates/libp-token",
+    "crates/libp-files",
+    "crates/libp-event",
+    "crates/libp-test",
+]
+# libp-rs is the hand-written Peios userspace library for Rust — the
+# ergonomic, safe layer over the kernel ABI (KACS tokens + SDs + file open,
+# KMES events). It consumes the generated `peios-uapi` binding, which lives
+# in the pkm repo co-located with the C UAPI headers; this repo depends on it
+# via a sibling path (`../pkm/uapi/rust`), mirroring how libp-go's go.mod
+# `replace`s github.com/peios/pkm/uapi/go to ../pkm/uapi/go. Check pkm out as
+# a sibling of libp-rs.
+
+# Shared package metadata. Members opt-in via `field.workspace = true`.
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+
+# Shared dependency declarations. Members consume via `dep.workspace = true`.
+[workspace.dependencies]
+thiserror = { version = "2", default-features = false }
+
+# Generated kernel-ABI binding — lives in the sibling pkm repo.
+peios-uapi = { path = "../pkm/uapi/rust", default-features = false }
+
+# Intra-repo crates.
+msgpack    = { path = "crates/msgpack", default-features = false }
+libp-errno = { path = "crates/libp-errno", default-features = false }
+libp-sys   = { path = "crates/libp-sys", default-features = false }
+libp-wire  = { path = "crates/libp-wire", default-features = false }
+libp-token = { path = "crates/libp-token", default-features = false }
+libp-sd    = { path = "crates/libp-sd", default-features = false }
+libp-files = { path = "crates/libp-files", default-features = false }
+libp-event = { path = "crates/libp-event", default-features = false }
