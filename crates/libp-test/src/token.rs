@@ -859,7 +859,7 @@ fn adjust_privs(enable: &str, disable: &str) -> serde_json::Value {
 
 #[derive(Serialize)]
 struct AdjustGroupsResult {
-    previous_state_mask: HexU64,
+    previous_state_mask: Vec<HexU64>,
     enable_indices: Vec<u32>,
     disable_indices: Vec<u32>,
 }
@@ -911,7 +911,7 @@ fn adjust_groups(enable: &str, disable: &str) -> serde_json::Value {
         Result::Err(e) => return err(e),
     };
     ok(AdjustGroupsResult {
-        previous_state_mask: HexU64(previous),
+        previous_state_mask: previous.iter().map(|w| HexU64(*w)).collect(),
         enable_indices: enable_idx,
         disable_indices: disable_idx,
     })

@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(size_of::<KacsGetLinkedTokenArgs>(), 4);
         assert_eq!(offset_of!(KacsGetLinkedTokenArgs, result_fd), 0);
 
-        assert_eq!(size_of::<KacsAdjustGroupsArgs>(), 24);
+        assert_eq!(size_of::<KacsAdjustGroupsArgs>(), 144);
         assert_eq!(offset_of!(KacsAdjustGroupsArgs, count), 0);
         assert_eq!(offset_of!(KacsAdjustGroupsArgs, _pad), 4);
         assert_eq!(offset_of!(KacsAdjustGroupsArgs, data_ptr), 8);

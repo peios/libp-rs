@@ -304,12 +304,15 @@ impl Token {
     }
 
     /// Adjust group enable/disable state by index.
-    pub fn adjust_groups(&self, entries: &[KacsGroupEntry]) -> Result<u64> {
+    ///
+    /// Returns the previous enabled state of every group as a 1024-bit bitmask
+    /// in sixteen 64-bit words: bit `i % 64` of word `i / 64` is group `i`.
+    pub fn adjust_groups(&self, entries: &[KacsGroupEntry]) -> Result<[u64; 16]> {
         let mut args = KacsAdjustGroupsArgs {
             count: entries.len() as u32,
             _pad: 0,
             data_ptr: entries.as_ptr() as u64,
-            previous_state: 0,
+            previous_state: [0; 16],
         };
         let rc = eintr_retry(|| unsafe { raw::adjust_groups(self.fd, &mut args) });
         check_ok(rc)?;
