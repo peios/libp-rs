@@ -29,7 +29,7 @@ rust-version = "1.85"
 thiserror = { version = "2", default-features = false }
 
 # Generated kernel-ABI binding — lives in the sibling pkm repo.
-peios-uapi = { path = "../pkm/uapi/rust", default-features = false }
+peios-uapi = { git = "https://github.com/peios/pkm", tag = "uapi/rust/v0.1.0", default-features = false }
 
 # Intra-repo crates.
 msgpack    = { path = "crates/msgpack", default-features = false }
