@@ -390,6 +390,66 @@ pub unsafe fn signalfd4(fd: i32, mask: *const KernelSigSet, flags: i32) -> i64 {
     }
 }
 
+/// Fixed Linux `struct signalfd_siginfo` payload returned by `read(signalfd)`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignalfdSiginfo {
+    pub ssi_signo: u32,
+    pub ssi_errno: i32,
+    pub ssi_code: i32,
+    pub ssi_pid: u32,
+    pub ssi_uid: u32,
+    pub ssi_fd: i32,
+    pub ssi_tid: u32,
+    pub ssi_band: u32,
+    pub ssi_overrun: u32,
+    pub ssi_trapno: u32,
+    pub ssi_status: i32,
+    pub ssi_int: i32,
+    pub ssi_ptr: u64,
+    pub ssi_utime: u64,
+    pub ssi_stime: u64,
+    pub ssi_addr: u64,
+    pub ssi_addr_lsb: u16,
+    pub __pad2: u16,
+    pub ssi_syscall: i32,
+    pub ssi_call_addr: u64,
+    pub ssi_arch: u32,
+    pub __pad: [u8; 28],
+}
+
+impl Default for SignalfdSiginfo {
+    fn default() -> Self {
+        Self {
+            ssi_signo: 0,
+            ssi_errno: 0,
+            ssi_code: 0,
+            ssi_pid: 0,
+            ssi_uid: 0,
+            ssi_fd: 0,
+            ssi_tid: 0,
+            ssi_band: 0,
+            ssi_overrun: 0,
+            ssi_trapno: 0,
+            ssi_status: 0,
+            ssi_int: 0,
+            ssi_ptr: 0,
+            ssi_utime: 0,
+            ssi_stime: 0,
+            ssi_addr: 0,
+            ssi_addr_lsb: 0,
+            __pad2: 0,
+            ssi_syscall: 0,
+            ssi_call_addr: 0,
+            ssi_arch: 0,
+            __pad: [0; 28],
+        }
+    }
+}
+
+/// Fixed byte size of Linux `struct signalfd_siginfo`.
+pub const SIGNALFD_SIGINFO_BYTES: usize = core::mem::size_of::<SignalfdSiginfo>();
+
 // ---------------------------------------------------------------------------
 // mmap / futex constants and helpers. Generic across Linux architectures;
 // the numeric values are stable ABI.
@@ -511,6 +571,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::mem::{MaybeUninit, align_of, size_of};
+
+    fn signalfd_siginfo_offset_of(field: fn(*const SignalfdSiginfo) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<SignalfdSiginfo>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
 
     #[test]
     fn all_blockable_signal_set_includes_blockable_signals() {
@@ -561,5 +628,62 @@ mod tests {
         assert_eq!(KERNEL_SIGSET_BYTES, 8);
         assert_eq!(SFD_NONBLOCK, 0o0004000);
         assert_eq!(SFD_CLOEXEC, 0o2000000);
+    }
+
+    #[test]
+    fn signalfd_siginfo_layout_matches_linux_header_size_and_alignment() {
+        assert_eq!(SIGNALFD_SIGINFO_BYTES, 128);
+        assert_eq!(size_of::<SignalfdSiginfo>(), 128);
+        assert_eq!(align_of::<SignalfdSiginfo>(), 8);
+    }
+
+    #[test]
+    fn signalfd_siginfo_layout_places_signo_first() {
+        assert_eq!(
+            signalfd_siginfo_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).ssi_signo).cast::<u8>()
+            }),
+            0
+        );
+    }
+
+    #[test]
+    fn signalfd_siginfo_layout_matches_selected_linux_offsets() {
+        assert_eq!(
+            signalfd_siginfo_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).ssi_pid).cast::<u8>()
+            }),
+            12
+        );
+        assert_eq!(
+            signalfd_siginfo_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).ssi_ptr).cast::<u8>()
+            }),
+            48
+        );
+        assert_eq!(
+            signalfd_siginfo_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).ssi_addr_lsb).cast::<u8>()
+            }),
+            80
+        );
+        assert_eq!(
+            signalfd_siginfo_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).ssi_call_addr).cast::<u8>()
+            }),
+            88
+        );
+        assert_eq!(
+            signalfd_siginfo_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).ssi_arch).cast::<u8>()
+            }),
+            96
+        );
+        assert_eq!(
+            signalfd_siginfo_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).__pad).cast::<u8>()
+            }),
+            100
+        );
     }
 }
