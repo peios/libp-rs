@@ -225,6 +225,9 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_signalfd4`.
     pub const SYS_SIGNALFD4: i64 = 289;
+
+    /// Linux x86_64 `__NR_clock_gettime`.
+    pub const SYS_CLOCK_GETTIME: i64 = 228;
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -478,6 +481,19 @@ pub struct Timespec {
     pub tv_nsec: i64,
 }
 
+/// Linux `CLOCK_MONOTONIC`.
+pub const CLOCK_MONOTONIC: i32 = 1;
+
+/// Invoke `clock_gettime(clock_id, ts)`. Returns 0 on success or `-errno`.
+///
+/// # Safety
+/// `ts` must point to a valid, writable, properly aligned `Timespec` that
+/// outlives the syscall.
+#[inline]
+pub unsafe fn clock_gettime(clock_id: i32, ts: *mut Timespec) -> i64 {
+    unsafe { syscall2(SYS_CLOCK_GETTIME, clock_id as u64, ts as u64) }
+}
+
 /// Invoke `mmap(addr, len, prot, flags, fd, offset)`.
 ///
 /// Returns the mapped address as a non-negative value, or `-errno` on
@@ -579,6 +595,12 @@ mod tests {
         field(base) as usize - base as usize
     }
 
+    fn timespec_offset_of(field: fn(*const Timespec) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<Timespec>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
+
     #[test]
     fn all_blockable_signal_set_includes_blockable_signals() {
         let set = KernelSigSet::all_blockable();
@@ -628,6 +650,26 @@ mod tests {
         assert_eq!(KERNEL_SIGSET_BYTES, 8);
         assert_eq!(SFD_NONBLOCK, 0o0004000);
         assert_eq!(SFD_CLOEXEC, 0o2000000);
+    }
+
+    #[test]
+    fn clock_gettime_abi_constants_match_linux_x86_64_headers() {
+        assert_eq!(SYS_CLOCK_GETTIME, 228);
+        assert_eq!(CLOCK_MONOTONIC, 1);
+    }
+
+    #[test]
+    fn timespec_layout_matches_linux_kernel_timespec() {
+        assert_eq!(size_of::<Timespec>(), 16);
+        assert_eq!(align_of::<Timespec>(), 8);
+        assert_eq!(
+            timespec_offset_of(|base| unsafe { core::ptr::addr_of!((*base).tv_sec).cast::<u8>() }),
+            0
+        );
+        assert_eq!(
+            timespec_offset_of(|base| unsafe { core::ptr::addr_of!((*base).tv_nsec).cast::<u8>() }),
+            8
+        );
     }
 
     #[test]
