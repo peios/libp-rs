@@ -219,6 +219,12 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_futex`.
     pub const SYS_FUTEX: i64 = 202;
+
+    /// Linux x86_64 `__NR_rt_sigprocmask`.
+    pub const SYS_RT_SIGPROCMASK: i64 = 14;
+
+    /// Linux x86_64 `__NR_signalfd4`.
+    pub const SYS_SIGNALFD4: i64 = 289;
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -255,6 +261,133 @@ pub unsafe fn ioctl(fd: i32, req: u64, arg: u64) -> i64 {
 #[inline]
 pub unsafe fn close(fd: i32) -> i64 {
     unsafe { syscall1(SYS_CLOSE, fd as u64) }
+}
+
+// ---------------------------------------------------------------------------
+// Signal constants and helpers. These are Linux x86_64 raw syscall ABI values.
+// ---------------------------------------------------------------------------
+
+/// `sigprocmask` operation: add the supplied signals to the blocked set.
+pub const SIG_BLOCK: i32 = 0;
+
+/// Linux signal number for SIGKILL. This signal cannot be blocked.
+pub const SIGKILL: u32 = 9;
+
+/// Linux signal number for SIGSTOP. This signal cannot be blocked.
+pub const SIGSTOP: u32 = 19;
+
+/// Highest Linux signal number in the supported x86_64 signal set.
+pub const LINUX_SIGNAL_MAX: u32 = 64;
+
+/// Raw kernel signal-set byte count for x86_64 `rt_sigprocmask`/`signalfd4`.
+pub const KERNEL_SIGSET_BYTES: usize = core::mem::size_of::<KernelSigSet>();
+
+/// `signalfd4` flag: mark the returned fd close-on-exec.
+pub const SFD_CLOEXEC: i32 = 0o2000000;
+
+/// `signalfd4` flag: make the returned fd nonblocking.
+pub const SFD_NONBLOCK: i32 = 0o0004000;
+
+/// Linux x86_64 raw kernel signal set.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KernelSigSet {
+    bits: u64,
+}
+
+impl KernelSigSet {
+    /// Return an empty signal set.
+    #[inline]
+    pub const fn empty() -> Self {
+        Self { bits: 0 }
+    }
+
+    /// Return the PSD-007 PID 1 mask containing every blockable Linux signal.
+    #[inline]
+    pub const fn all_blockable() -> Self {
+        let mut set = Self::empty();
+        let mut signal = 1;
+        while signal <= LINUX_SIGNAL_MAX {
+            if signal != SIGKILL && signal != SIGSTOP {
+                set = set.with_signal_unchecked(signal);
+            }
+            signal += 1;
+        }
+        set
+    }
+
+    /// Return this set with `signal` inserted, or `None` if out of range.
+    #[inline]
+    pub const fn with_signal(self, signal: u32) -> Option<Self> {
+        if signal == 0 || signal > LINUX_SIGNAL_MAX {
+            None
+        } else {
+            Some(self.with_signal_unchecked(signal))
+        }
+    }
+
+    /// Return whether `signal` is present in this set.
+    #[inline]
+    pub const fn contains(self, signal: u32) -> bool {
+        if signal == 0 || signal > LINUX_SIGNAL_MAX {
+            false
+        } else {
+            (self.bits & signal_bit(signal)) != 0
+        }
+    }
+
+    /// Return the raw kernel bitset value.
+    #[inline]
+    pub const fn bits(self) -> u64 {
+        self.bits
+    }
+
+    #[inline]
+    const fn with_signal_unchecked(mut self, signal: u32) -> Self {
+        self.bits |= signal_bit(signal);
+        self
+    }
+}
+
+#[inline]
+const fn signal_bit(signal: u32) -> u64 {
+    1u64 << (signal - 1)
+}
+
+/// Invoke `rt_sigprocmask(how, set, oldset, sizeof(kernel_sigset_t))`.
+///
+/// # Safety
+/// `set`, when non-null, must point to a valid `KernelSigSet`. `oldset`, when
+/// non-null, must point to writable storage for a `KernelSigSet`.
+#[inline]
+pub unsafe fn rt_sigprocmask(how: i32, set: *const KernelSigSet, oldset: *mut KernelSigSet) -> i64 {
+    unsafe {
+        syscall4(
+            SYS_RT_SIGPROCMASK,
+            how as u64,
+            set as u64,
+            oldset as u64,
+            KERNEL_SIGSET_BYTES as u64,
+        )
+    }
+}
+
+/// Invoke `signalfd4(fd, mask, sizeof(kernel_sigset_t), flags)`.
+///
+/// # Safety
+/// `mask` must point to a valid `KernelSigSet`. `fd`, when non-negative, must
+/// be an open signalfd descriptor owned by the caller.
+#[inline]
+pub unsafe fn signalfd4(fd: i32, mask: *const KernelSigSet, flags: i32) -> i64 {
+    unsafe {
+        syscall4(
+            SYS_SIGNALFD4,
+            fd as u64,
+            mask as u64,
+            KERNEL_SIGSET_BYTES as u64,
+            flags as u64,
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -372,5 +505,61 @@ where
         if rc != -(EINTR as i64) {
             return rc;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_blockable_signal_set_includes_blockable_signals() {
+        let set = KernelSigSet::all_blockable();
+
+        assert!(set.contains(1));
+        assert!(set.contains(2));
+        assert!(set.contains(63));
+        assert!(set.contains(LINUX_SIGNAL_MAX));
+    }
+
+    #[test]
+    fn all_blockable_signal_set_excludes_unblockable_signals() {
+        let set = KernelSigSet::all_blockable();
+
+        assert!(!set.contains(SIGKILL));
+        assert!(!set.contains(SIGSTOP));
+    }
+
+    #[test]
+    fn signal_set_uses_one_based_signal_bits() {
+        let first = KernelSigSet::empty().with_signal(1).unwrap();
+        let last = KernelSigSet::empty().with_signal(LINUX_SIGNAL_MAX).unwrap();
+
+        assert_eq!(first.bits(), 1);
+        assert_eq!(last.bits(), 1u64 << 63);
+    }
+
+    #[test]
+    fn signal_set_rejects_out_of_range_signals() {
+        assert_eq!(KernelSigSet::empty().with_signal(0), None);
+        assert_eq!(
+            KernelSigSet::empty().with_signal(LINUX_SIGNAL_MAX + 1),
+            None
+        );
+        assert!(!KernelSigSet::all_blockable().contains(0));
+        assert!(!KernelSigSet::all_blockable().contains(LINUX_SIGNAL_MAX + 1));
+    }
+
+    #[test]
+    fn signal_abi_constants_match_linux_x86_64_headers() {
+        assert_eq!(SYS_RT_SIGPROCMASK, 14);
+        assert_eq!(SYS_SIGNALFD4, 289);
+        assert_eq!(SIG_BLOCK, 0);
+        assert_eq!(SIGKILL, 9);
+        assert_eq!(SIGSTOP, 19);
+        assert_eq!(LINUX_SIGNAL_MAX, 64);
+        assert_eq!(KERNEL_SIGSET_BYTES, 8);
+        assert_eq!(SFD_NONBLOCK, 0o0004000);
+        assert_eq!(SFD_CLOEXEC, 0o2000000);
     }
 }
