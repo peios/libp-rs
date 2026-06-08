@@ -235,6 +235,18 @@ mod x86_64 {
     /// Linux x86_64 `__NR_wait4`.
     pub const SYS_WAIT4: i64 = 61;
 
+    /// Linux x86_64 `__NR_socket`.
+    pub const SYS_SOCKET: i64 = 41;
+
+    /// Linux x86_64 `__NR_recvmsg`.
+    pub const SYS_RECVMSG: i64 = 47;
+
+    /// Linux x86_64 `__NR_bind`.
+    pub const SYS_BIND: i64 = 49;
+
+    /// Linux x86_64 `__NR_setsockopt`.
+    pub const SYS_SETSOCKOPT: i64 = 54;
+
     /// Linux x86_64 `__NR_epoll_wait`.
     pub const SYS_EPOLL_WAIT: i64 = 232;
 
@@ -539,6 +551,33 @@ pub const TFD_NONBLOCK: i32 = O_NONBLOCK;
 /// `epoll_create1` flag: mark the returned fd close-on-exec.
 pub const EPOLL_CLOEXEC: i32 = O_CLOEXEC;
 
+/// Unix-domain socket address family.
+pub const AF_UNIX: i32 = 1;
+
+/// Local-domain socket alias.
+pub const AF_LOCAL: i32 = AF_UNIX;
+
+/// Datagram socket type.
+pub const SOCK_DGRAM: i32 = 2;
+
+/// `socket` type flag: make the returned fd nonblocking.
+pub const SOCK_NONBLOCK: i32 = O_NONBLOCK;
+
+/// `socket` type flag: mark the returned fd close-on-exec.
+pub const SOCK_CLOEXEC: i32 = O_CLOEXEC;
+
+/// Socket option level for socket-wide options.
+pub const SOL_SOCKET: i32 = 1;
+
+/// Socket option: pass sender credentials as ancillary data.
+pub const SO_PASSCRED: i32 = 16;
+
+/// Ancillary message type for sender credentials.
+pub const SCM_CREDENTIALS: i32 = 2;
+
+/// Raw Unix datagram socket type used by Peinit's notify socket.
+pub const UNIX_DATAGRAM_SOCKET_TYPE: i32 = SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC;
+
 /// `epoll_ctl` op: add a watched fd.
 pub const EPOLL_CTL_ADD: i32 = 1;
 
@@ -568,6 +607,78 @@ pub struct RuntimeItimerspec {
 pub struct RuntimeEpollEvent {
     pub events: u32,
     pub data: u64,
+}
+
+/// Linux `struct sockaddr_un`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeSockaddrUnix {
+    pub sun_family: u16,
+    pub sun_path: [u8; 108],
+}
+
+impl Default for RuntimeSockaddrUnix {
+    fn default() -> Self {
+        Self {
+            sun_family: AF_UNIX as u16,
+            sun_path: [0; 108],
+        }
+    }
+}
+
+/// Linux/POSIX `struct iovec` shape used by `recvmsg`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeIovec {
+    pub iov_base: *mut u8,
+    pub iov_len: usize,
+}
+
+/// Linux `struct msghdr` shape used by `recvmsg`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeMsghdr {
+    pub msg_name: *mut u8,
+    pub msg_namelen: u32,
+    pub msg_iov: *mut RuntimeIovec,
+    pub msg_iovlen: usize,
+    pub msg_control: *mut u8,
+    pub msg_controllen: usize,
+    pub msg_flags: i32,
+}
+
+/// Linux `struct cmsghdr` shape used for ancillary socket data.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeCmsghdr {
+    pub cmsg_len: usize,
+    pub cmsg_level: i32,
+    pub cmsg_type: i32,
+}
+
+/// Linux `struct ucred` payload for `SCM_CREDENTIALS`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeUcred {
+    pub pid: i32,
+    pub uid: u32,
+    pub gid: u32,
+}
+
+#[inline]
+pub const fn cmsg_align(len: usize) -> usize {
+    let align = core::mem::size_of::<usize>();
+    (len + align - 1) & !(align - 1)
+}
+
+#[inline]
+pub const fn cmsg_len(payload_len: usize) -> usize {
+    cmsg_align(core::mem::size_of::<RuntimeCmsghdr>()) + payload_len
+}
+
+#[inline]
+pub const fn cmsg_space(payload_len: usize) -> usize {
+    cmsg_align(core::mem::size_of::<RuntimeCmsghdr>()) + cmsg_align(payload_len)
 }
 
 /// Invoke `clock_gettime(clock_id, ts)`. Returns 0 on success or `-errno`.
@@ -664,6 +775,63 @@ pub unsafe fn epoll_wait(
             timeout_ms as u64,
         )
     })
+}
+
+/// Invoke `socket(domain, type, protocol)`.
+///
+/// # Safety
+/// The caller must treat the returned non-negative value as a unique owned fd
+/// and must eventually close it exactly once.
+#[inline]
+pub unsafe fn socket(domain: i32, socket_type: i32, protocol: i32) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall3(
+            SYS_SOCKET,
+            domain as u64,
+            socket_type as u64,
+            protocol as u64,
+        )
+    })
+}
+
+/// Invoke `bind(fd, addr, addr_len)`.
+///
+/// # Safety
+/// `fd` must be an open socket, and `addr` must point to a valid socket
+/// address of at least `addr_len` bytes for the duration of the syscall.
+#[inline]
+pub unsafe fn bind(fd: i32, addr: *const RuntimeSockaddrUnix, addr_len: u32) -> i64 {
+    eintr_retry(|| unsafe { syscall3(SYS_BIND, fd as u64, addr as u64, addr_len as u64) })
+}
+
+/// Invoke `setsockopt(fd, level, optname, optval, optlen)`.
+///
+/// # Safety
+/// `fd` must be an open socket. `optval` must point to readable storage of at
+/// least `optlen` bytes for the duration of the syscall.
+#[inline]
+pub unsafe fn setsockopt(fd: i32, level: i32, optname: i32, optval: *const u8, optlen: u32) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall5(
+            SYS_SETSOCKOPT,
+            fd as u64,
+            level as u64,
+            optname as u64,
+            optval as u64,
+            optlen as u64,
+        )
+    })
+}
+
+/// Invoke `recvmsg(fd, msg, flags)`.
+///
+/// # Safety
+/// `fd` must be an open socket. `msg` must point to writable
+/// kernel-compatible `RuntimeMsghdr` storage whose nested buffers remain valid
+/// and exclusively borrowed for the duration of the syscall.
+#[inline]
+pub unsafe fn recvmsg(fd: i32, msg: *mut RuntimeMsghdr, flags: i32) -> i64 {
+    unsafe { syscall3(SYS_RECVMSG, fd as u64, msg as u64, flags as u64) }
 }
 
 // ---------------------------------------------------------------------------
@@ -799,6 +967,36 @@ mod tests {
         field(base) as usize - base as usize
     }
 
+    fn sockaddr_un_offset_of(field: fn(*const RuntimeSockaddrUnix) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<RuntimeSockaddrUnix>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
+
+    fn iovec_offset_of(field: fn(*const RuntimeIovec) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<RuntimeIovec>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
+
+    fn msghdr_offset_of(field: fn(*const RuntimeMsghdr) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<RuntimeMsghdr>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
+
+    fn cmsghdr_offset_of(field: fn(*const RuntimeCmsghdr) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<RuntimeCmsghdr>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
+
+    fn ucred_offset_of(field: fn(*const RuntimeUcred) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<RuntimeUcred>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
+
     #[test]
     fn all_blockable_signal_set_includes_blockable_signals() {
         let set = KernelSigSet::all_blockable();
@@ -871,6 +1069,10 @@ mod tests {
     fn runtime_fd_syscall_numbers_match_linux_x86_64_headers() {
         assert_eq!(SYS_READ, 0);
         assert_eq!(SYS_CLOSE, 3);
+        assert_eq!(SYS_SOCKET, 41);
+        assert_eq!(SYS_RECVMSG, 47);
+        assert_eq!(SYS_BIND, 49);
+        assert_eq!(SYS_SETSOCKOPT, 54);
         assert_eq!(SYS_EPOLL_WAIT, 232);
         assert_eq!(SYS_EPOLL_CTL, 233);
         assert_eq!(SYS_TIMERFD_CREATE, 283);
@@ -884,6 +1086,18 @@ mod tests {
         assert_eq!(CLOCK_MONOTONIC, 1);
         assert_eq!(O_NONBLOCK, 0o0004000);
         assert_eq!(O_CLOEXEC, 0o2000000);
+        assert_eq!(AF_UNIX, 1);
+        assert_eq!(AF_LOCAL, AF_UNIX);
+        assert_eq!(SOCK_DGRAM, 2);
+        assert_eq!(SOCK_NONBLOCK, O_NONBLOCK);
+        assert_eq!(SOCK_CLOEXEC, O_CLOEXEC);
+        assert_eq!(
+            UNIX_DATAGRAM_SOCKET_TYPE,
+            SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC
+        );
+        assert_eq!(SOL_SOCKET, 1);
+        assert_eq!(SO_PASSCRED, 16);
+        assert_eq!(SCM_CREDENTIALS, 2);
         assert_eq!(TFD_TIMER_ABSTIME, 1);
         assert_eq!(TFD_TIMER_CANCEL_ON_SET, 2);
         assert_eq!(TFD_CLOEXEC, O_CLOEXEC);
@@ -906,6 +1120,127 @@ mod tests {
     }
 
     #[test]
+    fn runtime_socket_struct_layout_matches_x86_64_uapi_shape() {
+        assert_eq!(size_of::<RuntimeSockaddrUnix>(), 110);
+        assert_eq!(align_of::<RuntimeSockaddrUnix>(), 2);
+        assert_eq!(size_of::<RuntimeIovec>(), 16);
+        assert_eq!(align_of::<RuntimeIovec>(), 8);
+        assert_eq!(size_of::<RuntimeMsghdr>(), 56);
+        assert_eq!(align_of::<RuntimeMsghdr>(), 8);
+        assert_eq!(size_of::<RuntimeCmsghdr>(), 16);
+        assert_eq!(align_of::<RuntimeCmsghdr>(), 8);
+        assert_eq!(size_of::<RuntimeUcred>(), 12);
+        assert_eq!(align_of::<RuntimeUcred>(), 4);
+    }
+
+    #[test]
+    fn runtime_sockaddr_un_layout_places_path_after_family() {
+        assert_eq!(
+            sockaddr_un_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).sun_family).cast::<u8>()
+            }),
+            0
+        );
+        assert_eq!(
+            sockaddr_un_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).sun_path).cast::<u8>()
+            }),
+            2
+        );
+        assert_eq!(RuntimeSockaddrUnix::default().sun_family, AF_UNIX as u16);
+    }
+
+    #[test]
+    fn runtime_recvmsg_struct_offsets_match_linux_headers() {
+        assert_eq!(
+            iovec_offset_of(|base| unsafe { core::ptr::addr_of!((*base).iov_base).cast::<u8>() }),
+            0
+        );
+        assert_eq!(
+            iovec_offset_of(|base| unsafe { core::ptr::addr_of!((*base).iov_len).cast::<u8>() }),
+            8
+        );
+        assert_eq!(
+            msghdr_offset_of(|base| unsafe { core::ptr::addr_of!((*base).msg_name).cast::<u8>() }),
+            0
+        );
+        assert_eq!(
+            msghdr_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).msg_namelen).cast::<u8>()
+            }),
+            8
+        );
+        assert_eq!(
+            msghdr_offset_of(|base| unsafe { core::ptr::addr_of!((*base).msg_iov).cast::<u8>() }),
+            16
+        );
+        assert_eq!(
+            msghdr_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).msg_iovlen).cast::<u8>()
+            }),
+            24
+        );
+        assert_eq!(
+            msghdr_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).msg_control).cast::<u8>()
+            }),
+            32
+        );
+        assert_eq!(
+            msghdr_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).msg_controllen).cast::<u8>()
+            }),
+            40
+        );
+        assert_eq!(
+            msghdr_offset_of(|base| unsafe { core::ptr::addr_of!((*base).msg_flags).cast::<u8>() }),
+            48
+        );
+    }
+
+    #[test]
+    fn runtime_credential_control_struct_offsets_match_linux_headers() {
+        assert_eq!(
+            cmsghdr_offset_of(|base| unsafe { core::ptr::addr_of!((*base).cmsg_len).cast::<u8>() }),
+            0
+        );
+        assert_eq!(
+            cmsghdr_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).cmsg_level).cast::<u8>()
+            }),
+            8
+        );
+        assert_eq!(
+            cmsghdr_offset_of(|base| unsafe {
+                core::ptr::addr_of!((*base).cmsg_type).cast::<u8>()
+            }),
+            12
+        );
+        assert_eq!(
+            ucred_offset_of(|base| unsafe { core::ptr::addr_of!((*base).pid).cast::<u8>() }),
+            0
+        );
+        assert_eq!(
+            ucred_offset_of(|base| unsafe { core::ptr::addr_of!((*base).uid).cast::<u8>() }),
+            4
+        );
+        assert_eq!(
+            ucred_offset_of(|base| unsafe { core::ptr::addr_of!((*base).gid).cast::<u8>() }),
+            8
+        );
+    }
+
+    #[test]
+    fn runtime_cmsg_helpers_match_linux_macros_on_x86_64() {
+        assert_eq!(cmsg_align(0), 0);
+        assert_eq!(cmsg_align(1), 8);
+        assert_eq!(cmsg_align(8), 8);
+        assert_eq!(cmsg_align(9), 16);
+        assert_eq!(cmsg_len(size_of::<RuntimeUcred>()), 28);
+        assert_eq!(cmsg_space(size_of::<RuntimeUcred>()), 32);
+    }
+
+    #[test]
     fn runtime_fd_raw_wrapper_signatures_are_pinned_without_invoking_syscalls() {
         let _: unsafe fn(i32, i32) -> i64 = timerfd_create;
         let _: unsafe fn(i32, i32, *const RuntimeItimerspec, *mut RuntimeItimerspec) -> i64 =
@@ -913,6 +1248,10 @@ mod tests {
         let _: unsafe fn(i32) -> i64 = epoll_create1;
         let _: unsafe fn(i32, i32, i32, *mut RuntimeEpollEvent) -> i64 = epoll_ctl;
         let _: unsafe fn(i32, *mut RuntimeEpollEvent, i32, i32) -> i64 = epoll_wait;
+        let _: unsafe fn(i32, i32, i32) -> i64 = socket;
+        let _: unsafe fn(i32, *const RuntimeSockaddrUnix, u32) -> i64 = bind;
+        let _: unsafe fn(i32, i32, i32, *const u8, u32) -> i64 = setsockopt;
+        let _: unsafe fn(i32, *mut RuntimeMsghdr, i32) -> i64 = recvmsg;
         let _: unsafe fn(i32, *mut u8, usize) -> i64 = read;
         let _: unsafe fn(i32) -> i64 = close;
     }
