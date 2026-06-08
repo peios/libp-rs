@@ -228,6 +228,9 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_clock_gettime`.
     pub const SYS_CLOCK_GETTIME: i64 = 228;
+
+    /// Linux x86_64 `__NR_wait4`.
+    pub const SYS_WAIT4: i64 = 61;
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -494,6 +497,32 @@ pub unsafe fn clock_gettime(clock_id: i32, ts: *mut Timespec) -> i64 {
     unsafe { syscall2(SYS_CLOCK_GETTIME, clock_id as u64, ts as u64) }
 }
 
+// ---------------------------------------------------------------------------
+// Child reaping constants and helpers.
+// ---------------------------------------------------------------------------
+
+/// `wait4` option: return immediately if no child has changed state.
+pub const WNOHANG: i32 = 1;
+
+/// Invoke `wait4(pid, status, options, rusage)`.
+///
+/// # Safety
+/// `status`, when non-null, must point to writable storage for the kernel wait
+/// status. `rusage`, when non-null, must point to writable storage for the
+/// platform `struct rusage`. `pid` and `options` must be valid for `wait4`.
+#[inline]
+pub unsafe fn wait4(pid: i32, status: *mut i32, options: i32, rusage: *mut u8) -> i64 {
+    unsafe {
+        syscall4(
+            SYS_WAIT4,
+            pid as u64,
+            status as u64,
+            options as u64,
+            rusage as u64,
+        )
+    }
+}
+
 /// Invoke `mmap(addr, len, prot, flags, fd, offset)`.
 ///
 /// Returns the mapped address as a non-negative value, or `-errno` on
@@ -656,6 +685,17 @@ mod tests {
     fn clock_gettime_abi_constants_match_linux_x86_64_headers() {
         assert_eq!(SYS_CLOCK_GETTIME, 228);
         assert_eq!(CLOCK_MONOTONIC, 1);
+    }
+
+    #[test]
+    fn wait4_abi_constants_match_linux_x86_64_headers() {
+        assert_eq!(SYS_WAIT4, 61);
+        assert_eq!(WNOHANG, 1);
+    }
+
+    #[test]
+    fn wait4_wrapper_type_accepts_waitpid_style_arguments() {
+        let _wait4: unsafe fn(i32, *mut i32, i32, *mut u8) -> i64 = wait4;
     }
 
     #[test]
