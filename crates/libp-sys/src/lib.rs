@@ -247,6 +247,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_setsockopt`.
     pub const SYS_SETSOCKOPT: i64 = 54;
 
+    /// Linux x86_64 `__NR_pidfd_send_signal`.
+    pub const SYS_PIDFD_SEND_SIGNAL: i64 = 424;
+
     /// Linux x86_64 `__NR_epoll_wait`.
     pub const SYS_EPOLL_WAIT: i64 = 232;
 
@@ -840,6 +843,24 @@ pub unsafe fn recvmsg(fd: i32, msg: *mut RuntimeMsghdr, flags: i32) -> i64 {
     unsafe { syscall3(SYS_RECVMSG, fd as u64, msg as u64, flags as u64) }
 }
 
+/// Invoke `pidfd_send_signal(pidfd, sig, siginfo, flags)`.
+///
+/// # Safety
+/// `pidfd` must be an open pidfd. When non-null, `siginfo` must point to
+/// kernel-compatible siginfo storage valid for the duration of the syscall.
+#[inline]
+pub unsafe fn pidfd_send_signal(pidfd: i32, sig: i32, siginfo: *const u8, flags: u32) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall4(
+            SYS_PIDFD_SEND_SIGNAL,
+            pidfd as u64,
+            sig as u64,
+            siginfo as u64,
+            flags as u64,
+        )
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Child reaping constants and helpers.
 // ---------------------------------------------------------------------------
@@ -1079,6 +1100,7 @@ mod tests {
         assert_eq!(SYS_RECVMSG, 47);
         assert_eq!(SYS_BIND, 49);
         assert_eq!(SYS_SETSOCKOPT, 54);
+        assert_eq!(SYS_PIDFD_SEND_SIGNAL, 424);
         assert_eq!(SYS_EPOLL_WAIT, 232);
         assert_eq!(SYS_EPOLL_CTL, 233);
         assert_eq!(SYS_TIMERFD_CREATE, 283);
@@ -1260,6 +1282,7 @@ mod tests {
         let _: unsafe fn(i32, *const RuntimeSockaddrUnix, u32) -> i64 = bind;
         let _: unsafe fn(i32, i32, i32, *const u8, u32) -> i64 = setsockopt;
         let _: unsafe fn(i32, *mut RuntimeMsghdr, i32) -> i64 = recvmsg;
+        let _: unsafe fn(i32, i32, *const u8, u32) -> i64 = pidfd_send_signal;
         let _: unsafe fn(i32, *mut u8, usize) -> i64 = read;
         let _: unsafe fn(i32) -> i64 = close;
     }
