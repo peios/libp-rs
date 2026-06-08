@@ -205,6 +205,9 @@ mod x86_64 {
 
     // ----- well-known generic Linux syscall numbers used by helpers below -----
 
+    /// Linux x86_64 `__NR_read`.
+    pub const SYS_READ: i64 = 0;
+
     /// Linux x86_64 `__NR_ioctl`.
     pub const SYS_IOCTL: i64 = 16;
 
@@ -231,6 +234,21 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_wait4`.
     pub const SYS_WAIT4: i64 = 61;
+
+    /// Linux x86_64 `__NR_epoll_wait`.
+    pub const SYS_EPOLL_WAIT: i64 = 232;
+
+    /// Linux x86_64 `__NR_epoll_ctl`.
+    pub const SYS_EPOLL_CTL: i64 = 233;
+
+    /// Linux x86_64 `__NR_timerfd_create`.
+    pub const SYS_TIMERFD_CREATE: i64 = 283;
+
+    /// Linux x86_64 `__NR_timerfd_settime`.
+    pub const SYS_TIMERFD_SETTIME: i64 = 286;
+
+    /// Linux x86_64 `__NR_epoll_create1`.
+    pub const SYS_EPOLL_CREATE1: i64 = 291;
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -269,12 +287,28 @@ pub unsafe fn close(fd: i32) -> i64 {
     unsafe { syscall1(SYS_CLOSE, fd as u64) }
 }
 
+/// Invoke `read(fd, buffer, len)`.
+///
+/// # Safety
+/// `fd` must be readable, and `buffer` must point to writable storage of at
+/// least `len` bytes for the duration of the syscall.
+#[inline]
+pub unsafe fn read(fd: i32, buffer: *mut u8, len: usize) -> i64 {
+    unsafe { syscall3(SYS_READ, fd as u64, buffer as u64, len as u64) }
+}
+
 // ---------------------------------------------------------------------------
 // Signal constants and helpers. These are Linux x86_64 raw syscall ABI values.
 // ---------------------------------------------------------------------------
 
 /// `sigprocmask` operation: add the supplied signals to the blocked set.
 pub const SIG_BLOCK: i32 = 0;
+
+/// `O_NONBLOCK` / fd flag: nonblocking I/O.
+pub const O_NONBLOCK: i32 = 0o0004000;
+
+/// `O_CLOEXEC` / fd flag: close file descriptor across exec.
+pub const O_CLOEXEC: i32 = 0o2000000;
 
 /// Linux signal number for SIGKILL. This signal cannot be blocked.
 pub const SIGKILL: u32 = 9;
@@ -289,10 +323,10 @@ pub const LINUX_SIGNAL_MAX: u32 = 64;
 pub const KERNEL_SIGSET_BYTES: usize = core::mem::size_of::<KernelSigSet>();
 
 /// `signalfd4` flag: mark the returned fd close-on-exec.
-pub const SFD_CLOEXEC: i32 = 0o2000000;
+pub const SFD_CLOEXEC: i32 = O_CLOEXEC;
 
 /// `signalfd4` flag: make the returned fd nonblocking.
-pub const SFD_NONBLOCK: i32 = 0o0004000;
+pub const SFD_NONBLOCK: i32 = O_NONBLOCK;
 
 /// Linux x86_64 raw kernel signal set.
 #[repr(C)]
@@ -487,6 +521,55 @@ pub struct Timespec {
 /// Linux `CLOCK_MONOTONIC`.
 pub const CLOCK_MONOTONIC: i32 = 1;
 
+/// Linux `CLOCK_REALTIME`.
+pub const CLOCK_REALTIME: i32 = 0;
+
+/// `timerfd_settime` flag: interpret the timer value as absolute.
+pub const TFD_TIMER_ABSTIME: i32 = 1 << 0;
+
+/// `timerfd_settime` flag: cancel the timer when the realtime clock changes.
+pub const TFD_TIMER_CANCEL_ON_SET: i32 = 1 << 1;
+
+/// `timerfd_create` flag: mark the returned fd close-on-exec.
+pub const TFD_CLOEXEC: i32 = O_CLOEXEC;
+
+/// `timerfd_create` flag: make the returned fd nonblocking.
+pub const TFD_NONBLOCK: i32 = O_NONBLOCK;
+
+/// `epoll_create1` flag: mark the returned fd close-on-exec.
+pub const EPOLL_CLOEXEC: i32 = O_CLOEXEC;
+
+/// `epoll_ctl` op: add a watched fd.
+pub const EPOLL_CTL_ADD: i32 = 1;
+
+/// `epoll_ctl` op: remove a watched fd.
+pub const EPOLL_CTL_DEL: i32 = 2;
+
+/// `epoll_ctl` op: modify a watched fd.
+pub const EPOLL_CTL_MOD: i32 = 3;
+
+/// `epoll_event.events` bit: readable data is available.
+pub const EPOLLIN: u32 = 0x0000_0001;
+
+/// POSIX `struct timespec` shape used by runtime fd timer syscalls.
+pub type RuntimeTimespec = Timespec;
+
+/// Linux `struct itimerspec` shape used by `timerfd_settime`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeItimerspec {
+    pub it_interval: RuntimeTimespec,
+    pub it_value: RuntimeTimespec,
+}
+
+/// Linux x86_64 `struct epoll_event`.
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeEpollEvent {
+    pub events: u32,
+    pub data: u64,
+}
+
 /// Invoke `clock_gettime(clock_id, ts)`. Returns 0 on success or `-errno`.
 ///
 /// # Safety
@@ -495,6 +578,92 @@ pub const CLOCK_MONOTONIC: i32 = 1;
 #[inline]
 pub unsafe fn clock_gettime(clock_id: i32, ts: *mut Timespec) -> i64 {
     unsafe { syscall2(SYS_CLOCK_GETTIME, clock_id as u64, ts as u64) }
+}
+
+/// Invoke `timerfd_create(clockid, flags)`.
+///
+/// # Safety
+/// The caller must treat the returned non-negative value as a unique owned fd
+/// and must eventually close it exactly once.
+#[inline]
+pub unsafe fn timerfd_create(clock_id: i32, flags: i32) -> i64 {
+    eintr_retry(|| unsafe { syscall2(SYS_TIMERFD_CREATE, clock_id as u64, flags as u64) })
+}
+
+/// Invoke `timerfd_settime(fd, flags, new_value, old_value)`.
+///
+/// # Safety
+/// `fd` must be a valid timerfd. `new_value` and `old_value`, when non-null,
+/// must point to valid kernel-compatible `RuntimeItimerspec` storage for the
+/// duration of the syscall.
+#[inline]
+pub unsafe fn timerfd_settime(
+    fd: i32,
+    flags: i32,
+    new_value: *const RuntimeItimerspec,
+    old_value: *mut RuntimeItimerspec,
+) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall4(
+            SYS_TIMERFD_SETTIME,
+            fd as u64,
+            flags as u64,
+            new_value as u64,
+            old_value as u64,
+        )
+    })
+}
+
+/// Invoke `epoll_create1(flags)`.
+///
+/// # Safety
+/// The caller must treat the returned non-negative value as a unique owned fd
+/// and must eventually close it exactly once.
+#[inline]
+pub unsafe fn epoll_create1(flags: i32) -> i64 {
+    eintr_retry(|| unsafe { syscall1(SYS_EPOLL_CREATE1, flags as u64) })
+}
+
+/// Invoke `epoll_ctl(epoll_fd, op, fd, event)`.
+///
+/// # Safety
+/// `epoll_fd` and `fd` must be valid fds for the requested operation.
+/// `event`, when required by `op`, must point to valid `RuntimeEpollEvent`
+/// storage for the duration of the syscall.
+#[inline]
+pub unsafe fn epoll_ctl(epoll_fd: i32, op: i32, fd: i32, event: *mut RuntimeEpollEvent) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall4(
+            SYS_EPOLL_CTL,
+            epoll_fd as u64,
+            op as u64,
+            fd as u64,
+            event as u64,
+        )
+    })
+}
+
+/// Invoke `epoll_wait(epoll_fd, events, maxevents, timeout_ms)`.
+///
+/// # Safety
+/// `events` must point to writable storage for at least `max_events`
+/// `RuntimeEpollEvent` entries for the duration of the syscall.
+#[inline]
+pub unsafe fn epoll_wait(
+    epoll_fd: i32,
+    events: *mut RuntimeEpollEvent,
+    max_events: i32,
+    timeout_ms: i32,
+) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall4(
+            SYS_EPOLL_WAIT,
+            epoll_fd as u64,
+            events as u64,
+            max_events as u64,
+            timeout_ms as u64,
+        )
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -696,6 +865,56 @@ mod tests {
     #[test]
     fn wait4_wrapper_type_accepts_waitpid_style_arguments() {
         let _wait4: unsafe fn(i32, *mut i32, i32, *mut u8) -> i64 = wait4;
+    }
+
+    #[test]
+    fn runtime_fd_syscall_numbers_match_linux_x86_64_headers() {
+        assert_eq!(SYS_READ, 0);
+        assert_eq!(SYS_CLOSE, 3);
+        assert_eq!(SYS_EPOLL_WAIT, 232);
+        assert_eq!(SYS_EPOLL_CTL, 233);
+        assert_eq!(SYS_TIMERFD_CREATE, 283);
+        assert_eq!(SYS_TIMERFD_SETTIME, 286);
+        assert_eq!(SYS_EPOLL_CREATE1, 291);
+    }
+
+    #[test]
+    fn runtime_fd_flags_match_linux_headers() {
+        assert_eq!(CLOCK_REALTIME, 0);
+        assert_eq!(CLOCK_MONOTONIC, 1);
+        assert_eq!(O_NONBLOCK, 0o0004000);
+        assert_eq!(O_CLOEXEC, 0o2000000);
+        assert_eq!(TFD_TIMER_ABSTIME, 1);
+        assert_eq!(TFD_TIMER_CANCEL_ON_SET, 2);
+        assert_eq!(TFD_CLOEXEC, O_CLOEXEC);
+        assert_eq!(TFD_NONBLOCK, O_NONBLOCK);
+        assert_eq!(EPOLL_CLOEXEC, O_CLOEXEC);
+        assert_eq!(EPOLL_CTL_ADD, 1);
+        assert_eq!(EPOLL_CTL_DEL, 2);
+        assert_eq!(EPOLL_CTL_MOD, 3);
+        assert_eq!(EPOLLIN, 0x0000_0001);
+    }
+
+    #[test]
+    fn runtime_fd_struct_layout_matches_x86_64_uapi_shape() {
+        assert_eq!(size_of::<RuntimeTimespec>(), 16);
+        assert_eq!(align_of::<RuntimeTimespec>(), 8);
+        assert_eq!(size_of::<RuntimeItimerspec>(), 32);
+        assert_eq!(align_of::<RuntimeItimerspec>(), 8);
+        assert_eq!(size_of::<RuntimeEpollEvent>(), 12);
+        assert_eq!(align_of::<RuntimeEpollEvent>(), 1);
+    }
+
+    #[test]
+    fn runtime_fd_raw_wrapper_signatures_are_pinned_without_invoking_syscalls() {
+        let _: unsafe fn(i32, i32) -> i64 = timerfd_create;
+        let _: unsafe fn(i32, i32, *const RuntimeItimerspec, *mut RuntimeItimerspec) -> i64 =
+            timerfd_settime;
+        let _: unsafe fn(i32) -> i64 = epoll_create1;
+        let _: unsafe fn(i32, i32, i32, *mut RuntimeEpollEvent) -> i64 = epoll_ctl;
+        let _: unsafe fn(i32, *mut RuntimeEpollEvent, i32, i32) -> i64 = epoll_wait;
+        let _: unsafe fn(i32, *mut u8, usize) -> i64 = read;
+        let _: unsafe fn(i32) -> i64 = close;
     }
 
     #[test]
