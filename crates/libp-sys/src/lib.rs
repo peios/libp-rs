@@ -575,6 +575,12 @@ pub const SO_PASSCRED: i32 = 16;
 /// Ancillary message type for sender credentials.
 pub const SCM_CREDENTIALS: i32 = 2;
 
+/// `recvmsg` flag: ancillary data was truncated.
+pub const MSG_CTRUNC: i32 = 0x8;
+
+/// `recvmsg` flag: payload data was truncated.
+pub const MSG_TRUNC: i32 = 0x20;
+
 /// Raw Unix datagram socket type used by Peinit's notify socket.
 pub const UNIX_DATAGRAM_SOCKET_TYPE: i32 = SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC;
 
@@ -1098,6 +1104,8 @@ mod tests {
         assert_eq!(SOL_SOCKET, 1);
         assert_eq!(SO_PASSCRED, 16);
         assert_eq!(SCM_CREDENTIALS, 2);
+        assert_eq!(MSG_CTRUNC, 0x8);
+        assert_eq!(MSG_TRUNC, 0x20);
         assert_eq!(TFD_TIMER_ABSTIME, 1);
         assert_eq!(TFD_TIMER_CANCEL_ON_SET, 2);
         assert_eq!(TFD_CLOEXEC, O_CLOEXEC);
