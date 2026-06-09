@@ -235,6 +235,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_rt_sigprocmask`.
     pub const SYS_RT_SIGPROCMASK: i64 = 14;
 
+    /// Linux x86_64 `__NR_rt_sigaction`.
+    pub const SYS_RT_SIGACTION: i64 = 13;
+
     /// Linux x86_64 `__NR_signalfd4`.
     pub const SYS_SIGNALFD4: i64 = 289;
 
@@ -361,6 +364,12 @@ pub unsafe fn clone3(args: *mut RuntimeCloneArgs, size: usize) -> i64 {
 /// `sigprocmask` operation: add the supplied signals to the blocked set.
 pub const SIG_BLOCK: i32 = 0;
 
+/// `sigprocmask` operation: replace the blocked set with the supplied set.
+pub const SIG_SETMASK: i32 = 2;
+
+/// Default signal disposition for Linux `rt_sigaction`.
+pub const SIG_DFL: u64 = 0;
+
 /// `O_NONBLOCK` / fd flag: nonblocking I/O.
 pub const O_NONBLOCK: i32 = 0o0004000;
 
@@ -385,6 +394,9 @@ pub const LINUX_SIGNAL_MAX: u32 = 64;
 /// Raw kernel signal-set byte count for x86_64 `rt_sigprocmask`/`signalfd4`.
 pub const KERNEL_SIGSET_BYTES: usize = core::mem::size_of::<KernelSigSet>();
 
+/// Raw Linux x86_64 kernel sigaction byte count.
+pub const KERNEL_SIGACTION_BYTES: usize = core::mem::size_of::<KernelSigAction>();
+
 /// `signalfd4` flag: mark the returned fd close-on-exec.
 pub const SFD_CLOEXEC: i32 = O_CLOEXEC;
 
@@ -396,6 +408,16 @@ pub const SFD_NONBLOCK: i32 = O_NONBLOCK;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KernelSigSet {
     bits: u64,
+}
+
+/// Linux x86_64 raw kernel sigaction layout used by `rt_sigaction`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KernelSigAction {
+    pub handler: u64,
+    pub flags: u64,
+    pub restorer: u64,
+    pub mask: KernelSigSet,
 }
 
 impl KernelSigSet {
@@ -470,6 +492,28 @@ pub unsafe fn rt_sigprocmask(how: i32, set: *const KernelSigSet, oldset: *mut Ke
             how as u64,
             set as u64,
             oldset as u64,
+            KERNEL_SIGSET_BYTES as u64,
+        )
+    }
+}
+
+/// Invoke `rt_sigaction(signal, act, oldact, sizeof(kernel_sigset_t))`.
+///
+/// # Safety
+/// `act`, when non-null, must point to a valid `KernelSigAction`. `oldact`,
+/// when non-null, must point to writable storage for a `KernelSigAction`.
+#[inline]
+pub unsafe fn rt_sigaction(
+    signal: i32,
+    act: *const KernelSigAction,
+    oldact: *mut KernelSigAction,
+) -> i64 {
+    unsafe {
+        syscall4(
+            SYS_RT_SIGACTION,
+            signal as u64,
+            act as u64,
+            oldact as u64,
             KERNEL_SIGSET_BYTES as u64,
         )
     }
@@ -1053,6 +1097,12 @@ mod tests {
         field(base) as usize - base as usize
     }
 
+    fn kernel_sigaction_offset_of(field: fn(*const KernelSigAction) -> *const u8) -> usize {
+        let uninit = MaybeUninit::<KernelSigAction>::uninit();
+        let base = uninit.as_ptr();
+        field(base) as usize - base as usize
+    }
+
     fn timespec_offset_of(field: fn(*const Timespec) -> *const u8) -> usize {
         let uninit = MaybeUninit::<Timespec>::uninit();
         let base = uninit.as_ptr();
@@ -1129,15 +1179,43 @@ mod tests {
 
     #[test]
     fn signal_abi_constants_match_linux_x86_64_headers() {
+        assert_eq!(SYS_RT_SIGACTION, 13);
         assert_eq!(SYS_RT_SIGPROCMASK, 14);
         assert_eq!(SYS_SIGNALFD4, 289);
         assert_eq!(SIG_BLOCK, 0);
+        assert_eq!(SIG_SETMASK, 2);
+        assert_eq!(SIG_DFL, 0);
         assert_eq!(SIGKILL, 9);
         assert_eq!(SIGSTOP, 19);
         assert_eq!(LINUX_SIGNAL_MAX, 64);
         assert_eq!(KERNEL_SIGSET_BYTES, 8);
+        assert_eq!(KERNEL_SIGACTION_BYTES, 32);
         assert_eq!(SFD_NONBLOCK, 0o0004000);
         assert_eq!(SFD_CLOEXEC, 0o2000000);
+    }
+
+    #[test]
+    fn kernel_sigaction_layout_matches_linux_x86_64_rt_sigaction_shape() {
+        assert_eq!(size_of::<KernelSigAction>(), 32);
+        assert_eq!(align_of::<KernelSigAction>(), 8);
+        assert_eq!(
+            kernel_sigaction_offset_of(|base| unsafe { (&raw const (*base).handler).cast::<u8>() }),
+            0
+        );
+        assert_eq!(
+            kernel_sigaction_offset_of(|base| unsafe { (&raw const (*base).flags).cast::<u8>() }),
+            8
+        );
+        assert_eq!(
+            kernel_sigaction_offset_of(|base| unsafe {
+                (&raw const (*base).restorer).cast::<u8>()
+            }),
+            16
+        );
+        assert_eq!(
+            kernel_sigaction_offset_of(|base| unsafe { (&raw const (*base).mask).cast::<u8>() }),
+            24
+        );
     }
 
     #[test]
@@ -1360,6 +1438,7 @@ mod tests {
         let _: unsafe fn(i32, i32, i32, *const u8, u32) -> i64 = setsockopt;
         let _: unsafe fn(i32, *mut RuntimeMsghdr, i32) -> i64 = recvmsg;
         let _: unsafe fn(i32, i32, *const u8, u32) -> i64 = pidfd_send_signal;
+        let _: unsafe fn(i32, *const KernelSigAction, *mut KernelSigAction) -> i64 = rt_sigaction;
         let _: unsafe fn(i32, *mut u8, usize) -> i64 = read;
         let _: unsafe fn(i32) -> i64 = close;
         let _: unsafe fn(*mut i32, i32) -> i64 = pipe2;
