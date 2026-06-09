@@ -214,6 +214,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_execve`.
     pub const SYS_EXECVE: i64 = 59;
 
+    /// Linux x86_64 `__NR_exit`.
+    pub const SYS_EXIT: i64 = 60;
+
     /// Linux x86_64 `__NR_openat`.
     pub const SYS_OPENAT: i64 = 257;
 
@@ -361,6 +364,15 @@ pub unsafe fn write(fd: i32, buffer: *const u8, len: usize) -> i64 {
 #[inline]
 pub unsafe fn execve(path: *const u8, argv: *const *const u8, envp: *const *const u8) -> i64 {
     unsafe { syscall3(SYS_EXECVE, path as u64, argv as u64, envp as u64) }
+}
+
+/// Invoke `exit(status)`.
+///
+/// # Safety
+/// This terminates the calling thread/process context and should not return.
+#[inline]
+pub unsafe fn exit(status: i32) -> i64 {
+    unsafe { syscall1(SYS_EXIT, status as u64) }
 }
 
 /// Invoke `openat(dirfd, path, flags, mode)`.
@@ -1359,6 +1371,11 @@ mod tests {
     }
 
     #[test]
+    fn runtime_fd_exit_wrapper_type_accepts_status() {
+        let _exit: unsafe fn(i32) -> i64 = exit;
+    }
+
+    #[test]
     fn runtime_fd_openat_wrapper_type_accepts_c_path() {
         let _openat: unsafe fn(i32, *const u8, i32, u32) -> i64 = openat;
     }
@@ -1390,6 +1407,7 @@ mod tests {
         assert_eq!(SYS_READ, 0);
         assert_eq!(SYS_WRITE, 1);
         assert_eq!(SYS_EXECVE, 59);
+        assert_eq!(SYS_EXIT, 60);
         assert_eq!(SYS_OPENAT, 257);
         assert_eq!(SYS_CHDIR, 80);
         assert_eq!(SYS_FCNTL, 72);
