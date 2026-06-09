@@ -217,6 +217,12 @@ mod x86_64 {
     /// Linux x86_64 `__NR_chdir`.
     pub const SYS_CHDIR: i64 = 80;
 
+    /// Linux x86_64 `__NR_fcntl`.
+    pub const SYS_FCNTL: i64 = 72;
+
+    /// Linux x86_64 `__NR_dup3`.
+    pub const SYS_DUP3: i64 = 292;
+
     /// Linux x86_64 `__NR_ioctl`.
     pub const SYS_IOCTL: i64 = 16;
 
@@ -371,6 +377,26 @@ pub unsafe fn chdir(path: *const u8) -> i64 {
     eintr_retry(|| unsafe { syscall1(SYS_CHDIR, path as u64) })
 }
 
+/// Invoke `dup3(oldfd, newfd, flags)`.
+///
+/// # Safety
+/// `oldfd` must be an open file descriptor. On success, the caller owns
+/// `newfd` and must ensure descriptor lifetime/close-on-exec policy is correct.
+#[inline]
+pub unsafe fn dup3(oldfd: i32, newfd: i32, flags: i32) -> i64 {
+    unsafe { syscall3(SYS_DUP3, oldfd as u64, newfd as u64, flags as u64) }
+}
+
+/// Invoke `fcntl(fd, cmd, arg)`.
+///
+/// # Safety
+/// `arg` is command-specific and may be interpreted as a pointer for some
+/// commands. The caller must ensure it matches `cmd`.
+#[inline]
+pub unsafe fn fcntl(fd: i32, cmd: i32, arg: u64) -> i64 {
+    unsafe { syscall3(SYS_FCNTL, fd as u64, cmd as u64, arg) }
+}
+
 /// Invoke `setrlimit(resource, limit)`.
 ///
 /// # Safety
@@ -422,6 +448,12 @@ pub const AT_FDCWD: i32 = -100;
 
 /// `open(2)` flag: write-only access.
 pub const O_WRONLY: i32 = 0o0000001;
+
+/// `fcntl(2)` command: set close-on-exec flags.
+pub const F_SETFD: i32 = 2;
+
+/// `fcntl(2)` fd flag: close this descriptor during exec.
+pub const FD_CLOEXEC: i32 = 1;
 
 /// `O_NONBLOCK` / fd flag: nonblocking I/O.
 pub const O_NONBLOCK: i32 = 0o0004000;
@@ -1323,6 +1355,12 @@ mod tests {
     }
 
     #[test]
+    fn runtime_fd_dup3_and_fcntl_wrapper_types_accept_fd_arguments() {
+        let _dup3: unsafe fn(i32, i32, i32) -> i64 = dup3;
+        let _fcntl: unsafe fn(i32, i32, u64) -> i64 = fcntl;
+    }
+
+    #[test]
     fn runtime_rlimit_layout_matches_linux_x86_64_rlimit_shape() {
         assert_eq!(size_of::<RuntimeRlimit>(), 16);
         assert_eq!(align_of::<RuntimeRlimit>(), 8);
@@ -1334,6 +1372,8 @@ mod tests {
         assert_eq!(SYS_WRITE, 1);
         assert_eq!(SYS_OPENAT, 257);
         assert_eq!(SYS_CHDIR, 80);
+        assert_eq!(SYS_FCNTL, 72);
+        assert_eq!(SYS_DUP3, 292);
         assert_eq!(SYS_CLOSE, 3);
         assert_eq!(SYS_PIPE2, 293);
         assert_eq!(SYS_CLONE3, 435);
@@ -1356,6 +1396,8 @@ mod tests {
         assert_eq!(CLOCK_MONOTONIC, 1);
         assert_eq!(AT_FDCWD, -100);
         assert_eq!(O_WRONLY, 0o0000001);
+        assert_eq!(F_SETFD, 2);
+        assert_eq!(FD_CLOEXEC, 1);
         assert_eq!(O_NONBLOCK, 0o0004000);
         assert_eq!(O_CLOEXEC, 0o2000000);
         assert_eq!(CLONE_PIDFD, 0x0000_1000);
