@@ -211,6 +211,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_write`.
     pub const SYS_WRITE: i64 = 1;
 
+    /// Linux x86_64 `__NR_execve`.
+    pub const SYS_EXECVE: i64 = 59;
+
     /// Linux x86_64 `__NR_openat`.
     pub const SYS_OPENAT: i64 = 257;
 
@@ -347,6 +350,17 @@ pub unsafe fn read(fd: i32, buffer: *mut u8, len: usize) -> i64 {
 #[inline]
 pub unsafe fn write(fd: i32, buffer: *const u8, len: usize) -> i64 {
     unsafe { syscall3(SYS_WRITE, fd as u64, buffer as u64, len as u64) }
+}
+
+/// Invoke `execve(path, argv, envp)`.
+///
+/// # Safety
+/// `path` must point to a valid nul-terminated pathname. `argv` and `envp`
+/// must each point to null-terminated arrays of valid C string pointers for
+/// the duration of the syscall. On success, this syscall does not return.
+#[inline]
+pub unsafe fn execve(path: *const u8, argv: *const *const u8, envp: *const *const u8) -> i64 {
+    unsafe { syscall3(SYS_EXECVE, path as u64, argv as u64, envp as u64) }
 }
 
 /// Invoke `openat(dirfd, path, flags, mode)`.
@@ -1340,6 +1354,11 @@ mod tests {
     }
 
     #[test]
+    fn runtime_fd_execve_wrapper_type_accepts_c_exec_vectors() {
+        let _execve: unsafe fn(*const u8, *const *const u8, *const *const u8) -> i64 = execve;
+    }
+
+    #[test]
     fn runtime_fd_openat_wrapper_type_accepts_c_path() {
         let _openat: unsafe fn(i32, *const u8, i32, u32) -> i64 = openat;
     }
@@ -1370,6 +1389,7 @@ mod tests {
     fn runtime_fd_syscall_numbers_match_linux_x86_64_headers() {
         assert_eq!(SYS_READ, 0);
         assert_eq!(SYS_WRITE, 1);
+        assert_eq!(SYS_EXECVE, 59);
         assert_eq!(SYS_OPENAT, 257);
         assert_eq!(SYS_CHDIR, 80);
         assert_eq!(SYS_FCNTL, 72);
