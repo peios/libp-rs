@@ -262,6 +262,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_clock_gettime`.
     pub const SYS_CLOCK_GETTIME: i64 = 228;
 
+    /// Linux x86_64 `__NR_clock_settime`.
+    pub const SYS_CLOCK_SETTIME: i64 = 227;
+
     /// Linux x86_64 `__NR_wait4`.
     pub const SYS_WAIT4: i64 = 61;
 
@@ -964,6 +967,16 @@ pub unsafe fn clock_gettime(clock_id: i32, ts: *mut Timespec) -> i64 {
     unsafe { syscall2(SYS_CLOCK_GETTIME, clock_id as u64, ts as u64) }
 }
 
+/// Invoke `clock_settime(clock_id, ts)`. Returns 0 on success or `-errno`.
+///
+/// # Safety
+/// `ts` must point to a valid, readable, properly aligned `Timespec` that
+/// outlives the syscall.
+#[inline]
+pub unsafe fn clock_settime(clock_id: i32, ts: *const Timespec) -> i64 {
+    unsafe { syscall2(SYS_CLOCK_SETTIME, clock_id as u64, ts as u64) }
+}
+
 /// Invoke `timerfd_create(clockid, flags)`.
 ///
 /// # Safety
@@ -1377,6 +1390,17 @@ mod tests {
     fn clock_gettime_abi_constants_match_linux_x86_64_headers() {
         assert_eq!(SYS_CLOCK_GETTIME, 228);
         assert_eq!(CLOCK_MONOTONIC, 1);
+    }
+
+    #[test]
+    fn clock_settime_abi_constants_match_linux_x86_64_headers() {
+        assert_eq!(SYS_CLOCK_SETTIME, 227);
+        assert_eq!(CLOCK_REALTIME, 0);
+    }
+
+    #[test]
+    fn runtime_clock_settime_raw_wrapper_signature_is_pinned_without_invoking_syscall() {
+        let _: unsafe fn(i32, *const Timespec) -> i64 = clock_settime;
     }
 
     #[test]
