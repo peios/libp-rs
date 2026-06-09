@@ -208,6 +208,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_read`.
     pub const SYS_READ: i64 = 0;
 
+    /// Linux x86_64 `__NR_write`.
+    pub const SYS_WRITE: i64 = 1;
+
     /// Linux x86_64 `__NR_ioctl`.
     pub const SYS_IOCTL: i64 = 16;
 
@@ -316,6 +319,16 @@ pub unsafe fn close(fd: i32) -> i64 {
 #[inline]
 pub unsafe fn read(fd: i32, buffer: *mut u8, len: usize) -> i64 {
     unsafe { syscall3(SYS_READ, fd as u64, buffer as u64, len as u64) }
+}
+
+/// Invoke `write(fd, buffer, len)`.
+///
+/// # Safety
+/// `fd` must be writable, and `buffer` must point to readable storage of at
+/// least `len` bytes for the duration of the syscall.
+#[inline]
+pub unsafe fn write(fd: i32, buffer: *const u8, len: usize) -> i64 {
+    unsafe { syscall3(SYS_WRITE, fd as u64, buffer as u64, len as u64) }
 }
 
 /// Invoke `pipe2(pipefd, flags)`.
@@ -1145,8 +1158,14 @@ mod tests {
     }
 
     #[test]
+    fn runtime_fd_write_wrapper_type_accepts_const_buffer() {
+        let _write: unsafe fn(i32, *const u8, usize) -> i64 = write;
+    }
+
+    #[test]
     fn runtime_fd_syscall_numbers_match_linux_x86_64_headers() {
         assert_eq!(SYS_READ, 0);
+        assert_eq!(SYS_WRITE, 1);
         assert_eq!(SYS_CLOSE, 3);
         assert_eq!(SYS_PIPE2, 293);
         assert_eq!(SYS_CLONE3, 435);
