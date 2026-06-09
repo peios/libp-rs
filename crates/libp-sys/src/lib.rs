@@ -211,6 +211,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_write`.
     pub const SYS_WRITE: i64 = 1;
 
+    /// Linux x86_64 `__NR_openat`.
+    pub const SYS_OPENAT: i64 = 257;
+
     /// Linux x86_64 `__NR_ioctl`.
     pub const SYS_IOCTL: i64 = 16;
 
@@ -337,6 +340,24 @@ pub unsafe fn write(fd: i32, buffer: *const u8, len: usize) -> i64 {
     unsafe { syscall3(SYS_WRITE, fd as u64, buffer as u64, len as u64) }
 }
 
+/// Invoke `openat(dirfd, path, flags, mode)`.
+///
+/// # Safety
+/// `path` must point to a valid nul-terminated pathname for the duration of
+/// the syscall.
+#[inline]
+pub unsafe fn openat(dirfd: i32, path: *const u8, flags: i32, mode: u32) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall4(
+            SYS_OPENAT,
+            dirfd as u64,
+            path as u64,
+            flags as u64,
+            mode as u64,
+        )
+    })
+}
+
 /// Invoke `setrlimit(resource, limit)`.
 ///
 /// # Safety
@@ -382,6 +403,12 @@ pub const SIG_SETMASK: i32 = 2;
 
 /// Default signal disposition for Linux `rt_sigaction`.
 pub const SIG_DFL: u64 = 0;
+
+/// `openat` special dirfd: resolve relative paths against current cwd.
+pub const AT_FDCWD: i32 = -100;
+
+/// `open(2)` flag: write-only access.
+pub const O_WRONLY: i32 = 0o0000001;
 
 /// `O_NONBLOCK` / fd flag: nonblocking I/O.
 pub const O_NONBLOCK: i32 = 0o0004000;
@@ -1268,6 +1295,11 @@ mod tests {
     }
 
     #[test]
+    fn runtime_fd_openat_wrapper_type_accepts_c_path() {
+        let _openat: unsafe fn(i32, *const u8, i32, u32) -> i64 = openat;
+    }
+
+    #[test]
     fn runtime_fd_setrlimit_wrapper_type_accepts_runtime_rlimit() {
         let _setrlimit: unsafe fn(i32, *const RuntimeRlimit) -> i64 = setrlimit;
     }
@@ -1282,6 +1314,7 @@ mod tests {
     fn runtime_fd_syscall_numbers_match_linux_x86_64_headers() {
         assert_eq!(SYS_READ, 0);
         assert_eq!(SYS_WRITE, 1);
+        assert_eq!(SYS_OPENAT, 257);
         assert_eq!(SYS_CLOSE, 3);
         assert_eq!(SYS_PIPE2, 293);
         assert_eq!(SYS_CLONE3, 435);
@@ -1302,6 +1335,8 @@ mod tests {
     fn runtime_fd_flags_match_linux_headers() {
         assert_eq!(CLOCK_REALTIME, 0);
         assert_eq!(CLOCK_MONOTONIC, 1);
+        assert_eq!(AT_FDCWD, -100);
+        assert_eq!(O_WRONLY, 0o0000001);
         assert_eq!(O_NONBLOCK, 0o0004000);
         assert_eq!(O_CLOEXEC, 0o2000000);
         assert_eq!(CLONE_PIDFD, 0x0000_1000);
