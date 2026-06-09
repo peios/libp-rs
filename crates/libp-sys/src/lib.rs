@@ -297,6 +297,9 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_setrlimit`.
     pub const SYS_SETRLIMIT: i64 = 160;
+
+    /// Linux x86_64 `__NR_mount`.
+    pub const SYS_MOUNT: i64 = 165;
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -401,6 +404,33 @@ pub unsafe fn openat(dirfd: i32, path: *const u8, flags: i32, mode: u32) -> i64 
 #[inline]
 pub unsafe fn chdir(path: *const u8) -> i64 {
     eintr_retry(|| unsafe { syscall1(SYS_CHDIR, path as u64) })
+}
+
+/// Invoke `mount(source, target, filesystemtype, mountflags, data)`.
+///
+/// # Safety
+/// `source`, `target`, `filesystemtype`, and `data`, when non-null, must point
+/// to valid kernel-readable storage for the duration of the syscall. String
+/// arguments must be nul-terminated. The caller owns all mount namespace,
+/// privilege, and idempotency policy.
+#[inline]
+pub unsafe fn mount(
+    source: *const u8,
+    target: *const u8,
+    filesystemtype: *const u8,
+    mountflags: u64,
+    data: *const u8,
+) -> i64 {
+    eintr_retry(|| unsafe {
+        syscall5(
+            SYS_MOUNT,
+            source as u64,
+            target as u64,
+            filesystemtype as u64,
+            mountflags,
+            data as u64,
+        )
+    })
 }
 
 /// Invoke `dup3(oldfd, newfd, flags)`.
@@ -1426,6 +1456,12 @@ mod tests {
         assert_eq!(SYS_TIMERFD_SETTIME, 286);
         assert_eq!(SYS_EPOLL_CREATE1, 291);
         assert_eq!(SYS_SETRLIMIT, 160);
+        assert_eq!(SYS_MOUNT, 165);
+    }
+
+    #[test]
+    fn runtime_mount_syscall_number_matches_linux_x86_64_headers() {
+        assert_eq!(SYS_MOUNT, 165);
     }
 
     #[test]
@@ -1613,11 +1649,17 @@ mod tests {
         let _: unsafe fn(i32, i32, i32, *const u8, u32) -> i64 = setsockopt;
         let _: unsafe fn(i32, *mut RuntimeMsghdr, i32) -> i64 = recvmsg;
         let _: unsafe fn(i32, i32, *const u8, u32) -> i64 = pidfd_send_signal;
+        let _: unsafe fn(*const u8, *const u8, *const u8, u64, *const u8) -> i64 = mount;
         let _: unsafe fn(i32, *const KernelSigAction, *mut KernelSigAction) -> i64 = rt_sigaction;
         let _: unsafe fn(i32, *mut u8, usize) -> i64 = read;
         let _: unsafe fn(i32) -> i64 = close;
         let _: unsafe fn(*mut i32, i32) -> i64 = pipe2;
         let _: unsafe fn(*mut RuntimeCloneArgs, usize) -> i64 = clone3;
+    }
+
+    #[test]
+    fn runtime_mount_raw_wrapper_signature_is_pinned_without_invoking_syscall() {
+        let _: unsafe fn(*const u8, *const u8, *const u8, u64, *const u8) -> i64 = mount;
     }
 
     #[test]
