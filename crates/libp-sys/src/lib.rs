@@ -214,6 +214,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_close`.
     pub const SYS_CLOSE: i64 = 3;
 
+    /// Linux x86_64 `__NR_pipe2`.
+    pub const SYS_PIPE2: i64 = 293;
+
     /// Linux x86_64 `__NR_mmap`.
     pub const SYS_MMAP: i64 = 9;
 
@@ -310,6 +313,17 @@ pub unsafe fn close(fd: i32) -> i64 {
 #[inline]
 pub unsafe fn read(fd: i32, buffer: *mut u8, len: usize) -> i64 {
     unsafe { syscall3(SYS_READ, fd as u64, buffer as u64, len as u64) }
+}
+
+/// Invoke `pipe2(pipefd, flags)`.
+///
+/// # Safety
+/// `pipefd` must point to writable storage for exactly two `i32` file
+/// descriptors. On success, the caller owns both returned fds and must close
+/// each exactly once.
+#[inline]
+pub unsafe fn pipe2(pipefd: *mut i32, flags: i32) -> i64 {
+    eintr_retry(|| unsafe { syscall2(SYS_PIPE2, pipefd as u64, flags as u64) })
 }
 
 // ---------------------------------------------------------------------------
@@ -1096,6 +1110,7 @@ mod tests {
     fn runtime_fd_syscall_numbers_match_linux_x86_64_headers() {
         assert_eq!(SYS_READ, 0);
         assert_eq!(SYS_CLOSE, 3);
+        assert_eq!(SYS_PIPE2, 293);
         assert_eq!(SYS_SOCKET, 41);
         assert_eq!(SYS_RECVMSG, 47);
         assert_eq!(SYS_BIND, 49);
@@ -1285,6 +1300,7 @@ mod tests {
         let _: unsafe fn(i32, i32, *const u8, u32) -> i64 = pidfd_send_signal;
         let _: unsafe fn(i32, *mut u8, usize) -> i64 = read;
         let _: unsafe fn(i32) -> i64 = close;
+        let _: unsafe fn(*mut i32, i32) -> i64 = pipe2;
     }
 
     #[test]
