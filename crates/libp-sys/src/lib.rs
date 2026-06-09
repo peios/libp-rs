@@ -217,6 +217,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_pipe2`.
     pub const SYS_PIPE2: i64 = 293;
 
+    /// Linux x86_64 `__NR_clone3`.
+    pub const SYS_CLONE3: i64 = 435;
+
     /// Linux x86_64 `__NR_mmap`.
     pub const SYS_MMAP: i64 = 9;
 
@@ -326,6 +329,18 @@ pub unsafe fn pipe2(pipefd: *mut i32, flags: i32) -> i64 {
     eintr_retry(|| unsafe { syscall2(SYS_PIPE2, pipefd as u64, flags as u64) })
 }
 
+/// Invoke `clone3(args, size)`.
+///
+/// # Safety
+/// `args` must point to a valid Linux `struct clone_args` for `size` bytes.
+/// On success this syscall returns in both the parent and child execution
+/// paths; callers must immediately branch on the return value and must not
+/// accidentally run parent logic in the child.
+#[inline]
+pub unsafe fn clone3(args: *mut RuntimeCloneArgs, size: usize) -> i64 {
+    unsafe { syscall2(SYS_CLONE3, args as u64, size as u64) }
+}
+
 // ---------------------------------------------------------------------------
 // Signal constants and helpers. These are Linux x86_64 raw syscall ABI values.
 // ---------------------------------------------------------------------------
@@ -338,6 +353,12 @@ pub const O_NONBLOCK: i32 = 0o0004000;
 
 /// `O_CLOEXEC` / fd flag: close file descriptor across exec.
 pub const O_CLOEXEC: i32 = 0o2000000;
+
+/// `clone3` flag: request a pidfd in the parent.
+pub const CLONE_PIDFD: u64 = 0x0000_1000;
+
+/// `clone3` flag: create the child directly in the supplied cgroup fd.
+pub const CLONE_INTO_CGROUP: u64 = 0x2_0000_0000;
 
 /// Linux signal number for SIGKILL. This signal cannot be blocked.
 pub const SIGKILL: u32 = 9;
@@ -647,6 +668,23 @@ impl Default for RuntimeSockaddrUnix {
             sun_path: [0; 108],
         }
     }
+}
+
+/// Linux `struct clone_args` for `clone3`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeCloneArgs {
+    pub flags: u64,
+    pub pidfd: u64,
+    pub child_tid: u64,
+    pub parent_tid: u64,
+    pub exit_signal: u64,
+    pub stack: u64,
+    pub stack_size: u64,
+    pub tls: u64,
+    pub set_tid: u64,
+    pub set_tid_size: u64,
+    pub cgroup: u64,
 }
 
 /// Linux/POSIX `struct iovec` shape used by `recvmsg`.
@@ -1111,6 +1149,7 @@ mod tests {
         assert_eq!(SYS_READ, 0);
         assert_eq!(SYS_CLOSE, 3);
         assert_eq!(SYS_PIPE2, 293);
+        assert_eq!(SYS_CLONE3, 435);
         assert_eq!(SYS_SOCKET, 41);
         assert_eq!(SYS_RECVMSG, 47);
         assert_eq!(SYS_BIND, 49);
@@ -1129,6 +1168,8 @@ mod tests {
         assert_eq!(CLOCK_MONOTONIC, 1);
         assert_eq!(O_NONBLOCK, 0o0004000);
         assert_eq!(O_CLOEXEC, 0o2000000);
+        assert_eq!(CLONE_PIDFD, 0x0000_1000);
+        assert_eq!(CLONE_INTO_CGROUP, 0x2_0000_0000);
         assert_eq!(AF_UNIX, 1);
         assert_eq!(AF_LOCAL, AF_UNIX);
         assert_eq!(SOCK_DGRAM, 2);
@@ -1162,6 +1203,8 @@ mod tests {
         assert_eq!(align_of::<RuntimeItimerspec>(), 8);
         assert_eq!(size_of::<RuntimeEpollEvent>(), 12);
         assert_eq!(align_of::<RuntimeEpollEvent>(), 1);
+        assert_eq!(size_of::<RuntimeCloneArgs>(), 88);
+        assert_eq!(align_of::<RuntimeCloneArgs>(), 8);
     }
 
     #[test]
@@ -1301,6 +1344,7 @@ mod tests {
         let _: unsafe fn(i32, *mut u8, usize) -> i64 = read;
         let _: unsafe fn(i32) -> i64 = close;
         let _: unsafe fn(*mut i32, i32) -> i64 = pipe2;
+        let _: unsafe fn(*mut RuntimeCloneArgs, usize) -> i64 = clone3;
     }
 
     #[test]
