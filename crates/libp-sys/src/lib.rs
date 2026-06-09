@@ -276,6 +276,9 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_epoll_create1`.
     pub const SYS_EPOLL_CREATE1: i64 = 291;
+
+    /// Linux x86_64 `__NR_setrlimit`.
+    pub const SYS_SETRLIMIT: i64 = 160;
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -332,6 +335,16 @@ pub unsafe fn read(fd: i32, buffer: *mut u8, len: usize) -> i64 {
 #[inline]
 pub unsafe fn write(fd: i32, buffer: *const u8, len: usize) -> i64 {
     unsafe { syscall3(SYS_WRITE, fd as u64, buffer as u64, len as u64) }
+}
+
+/// Invoke `setrlimit(resource, limit)`.
+///
+/// # Safety
+/// `limit` must point to a valid [`RuntimeRlimit`] for the duration of the
+/// syscall.
+#[inline]
+pub unsafe fn setrlimit(resource: i32, limit: *const RuntimeRlimit) -> i64 {
+    unsafe { syscall2(SYS_SETRLIMIT, resource as u64, limit as u64) }
 }
 
 /// Invoke `pipe2(pipefd, flags)`.
@@ -691,8 +704,22 @@ pub const EPOLL_CTL_MOD: i32 = 3;
 /// `epoll_event.events` bit: readable data is available.
 pub const EPOLLIN: u32 = 0x0000_0001;
 
+/// Linux `RLIMIT_CORE` resource number.
+pub const RLIMIT_CORE: i32 = 4;
+
+/// Linux `RLIMIT_NOFILE` resource number.
+pub const RLIMIT_NOFILE: i32 = 7;
+
 /// POSIX `struct timespec` shape used by runtime fd timer syscalls.
 pub type RuntimeTimespec = Timespec;
+
+/// Linux `struct rlimit` shape used by `setrlimit`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeRlimit {
+    pub rlim_cur: u64,
+    pub rlim_max: u64,
+}
 
 /// Linux `struct itimerspec` shape used by `timerfd_settime`.
 #[repr(C)]
@@ -1241,6 +1268,17 @@ mod tests {
     }
 
     #[test]
+    fn runtime_fd_setrlimit_wrapper_type_accepts_runtime_rlimit() {
+        let _setrlimit: unsafe fn(i32, *const RuntimeRlimit) -> i64 = setrlimit;
+    }
+
+    #[test]
+    fn runtime_rlimit_layout_matches_linux_x86_64_rlimit_shape() {
+        assert_eq!(size_of::<RuntimeRlimit>(), 16);
+        assert_eq!(align_of::<RuntimeRlimit>(), 8);
+    }
+
+    #[test]
     fn runtime_fd_syscall_numbers_match_linux_x86_64_headers() {
         assert_eq!(SYS_READ, 0);
         assert_eq!(SYS_WRITE, 1);
@@ -1257,6 +1295,7 @@ mod tests {
         assert_eq!(SYS_TIMERFD_CREATE, 283);
         assert_eq!(SYS_TIMERFD_SETTIME, 286);
         assert_eq!(SYS_EPOLL_CREATE1, 291);
+        assert_eq!(SYS_SETRLIMIT, 160);
     }
 
     #[test]
@@ -1286,6 +1325,8 @@ mod tests {
         assert_eq!(TFD_CLOEXEC, O_CLOEXEC);
         assert_eq!(TFD_NONBLOCK, O_NONBLOCK);
         assert_eq!(EPOLL_CLOEXEC, O_CLOEXEC);
+        assert_eq!(RLIMIT_CORE, 4);
+        assert_eq!(RLIMIT_NOFILE, 7);
         assert_eq!(EPOLL_CTL_ADD, 1);
         assert_eq!(EPOLL_CTL_DEL, 2);
         assert_eq!(EPOLL_CTL_MOD, 3);
