@@ -303,6 +303,12 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_mount`.
     pub const SYS_MOUNT: i64 = 165;
+
+    /// Linux x86_64 `__NR_sync`.
+    pub const SYS_SYNC: i64 = 162;
+
+    /// Linux x86_64 `__NR_reboot`.
+    pub const SYS_REBOOT: i64 = 169;
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -777,6 +783,21 @@ pub struct Timespec {
 
 /// Linux `CLOCK_MONOTONIC`.
 pub const CLOCK_MONOTONIC: i32 = 1;
+
+/// Linux `LINUX_REBOOT_MAGIC1`.
+pub const LINUX_REBOOT_MAGIC1: u32 = 0xfee1_dead;
+
+/// Linux `LINUX_REBOOT_MAGIC2`.
+pub const LINUX_REBOOT_MAGIC2: u32 = 672_274_793;
+
+/// Linux `RB_AUTOBOOT`.
+pub const RB_AUTOBOOT: u32 = 0x0123_4567;
+
+/// Linux `RB_HALT_SYSTEM`.
+pub const RB_HALT_SYSTEM: u32 = 0xcdef_0123;
+
+/// Linux `RB_POWER_OFF`.
+pub const RB_POWER_OFF: u32 = 0x4321_fedc;
 
 /// Linux `CLOCK_REALTIME`.
 pub const CLOCK_REALTIME: i32 = 0;
@@ -1402,6 +1423,17 @@ mod tests {
     fn clock_settime_abi_constants_match_linux_x86_64_headers() {
         assert_eq!(SYS_CLOCK_SETTIME, 227);
         assert_eq!(CLOCK_REALTIME, 0);
+    }
+
+    #[test]
+    fn shutdown_reboot_abi_constants_match_linux_x86_64_headers() {
+        assert_eq!(SYS_SYNC, 162);
+        assert_eq!(SYS_REBOOT, 169);
+        assert_eq!(LINUX_REBOOT_MAGIC1, 0xfee1_dead);
+        assert_eq!(LINUX_REBOOT_MAGIC2, 672_274_793);
+        assert_eq!(RB_AUTOBOOT, 0x0123_4567);
+        assert_eq!(RB_HALT_SYSTEM, 0xcdef_0123);
+        assert_eq!(RB_POWER_OFF, 0x4321_fedc);
     }
 
     #[test]
