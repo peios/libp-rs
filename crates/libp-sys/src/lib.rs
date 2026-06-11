@@ -511,6 +511,12 @@ pub const O_WRONLY: i32 = 0o0000001;
 /// `fcntl(2)` command: set close-on-exec flags.
 pub const F_SETFD: i32 = 2;
 
+/// `fcntl(2)` command: get file status flags.
+pub const F_GETFL: i32 = 3;
+
+/// `fcntl(2)` command: set file status flags.
+pub const F_SETFL: i32 = 4;
+
 /// `fcntl(2)` fd flag: close this descriptor during exec.
 pub const FD_CLOEXEC: i32 = 1;
 
@@ -1495,6 +1501,8 @@ mod tests {
         assert_eq!(AT_FDCWD, -100);
         assert_eq!(O_WRONLY, 0o0000001);
         assert_eq!(F_SETFD, 2);
+        assert_eq!(F_GETFL, 3);
+        assert_eq!(F_SETFL, 4);
         assert_eq!(FD_CLOEXEC, 1);
         assert_eq!(O_NONBLOCK, 0o0004000);
         assert_eq!(O_CLOEXEC, 0o2000000);
