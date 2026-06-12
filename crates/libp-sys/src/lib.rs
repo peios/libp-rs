@@ -220,6 +220,9 @@ mod x86_64 {
     /// Linux x86_64 `__NR_openat`.
     pub const SYS_OPENAT: i64 = 257;
 
+    /// Linux x86_64 `__NR_mkdirat`.
+    pub const SYS_MKDIRAT: i64 = 258;
+
     /// Linux x86_64 `__NR_chdir`.
     pub const SYS_CHDIR: i64 = 80;
 
@@ -267,6 +270,9 @@ mod x86_64 {
 
     /// Linux x86_64 `__NR_wait4`.
     pub const SYS_WAIT4: i64 = 61;
+
+    /// Linux x86_64 `__NR_rmdir`.
+    pub const SYS_RMDIR: i64 = 84;
 
     /// Linux x86_64 `__NR_socket`.
     pub const SYS_SOCKET: i64 = 41;
@@ -365,6 +371,26 @@ pub unsafe fn read(fd: i32, buffer: *mut u8, len: usize) -> i64 {
 #[inline]
 pub unsafe fn write(fd: i32, buffer: *const u8, len: usize) -> i64 {
     unsafe { syscall3(SYS_WRITE, fd as u64, buffer as u64, len as u64) }
+}
+
+/// Invoke `mkdirat(dirfd, path, mode)`.
+///
+/// # Safety
+/// `path` must point to a valid nul-terminated byte string for the duration of
+/// the syscall.
+#[inline]
+pub unsafe fn mkdirat(dirfd: i32, path: *const u8, mode: u32) -> i64 {
+    unsafe { syscall3(SYS_MKDIRAT, dirfd as u64, path as u64, mode as u64) }
+}
+
+/// Invoke `rmdir(path)`.
+///
+/// # Safety
+/// `path` must point to a valid nul-terminated byte string for the duration of
+/// the syscall.
+#[inline]
+pub unsafe fn rmdir(path: *const u8) -> i64 {
+    unsafe { syscall1(SYS_RMDIR, path as u64) }
 }
 
 /// Invoke `execve(path, argv, envp)`.
