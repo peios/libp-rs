@@ -2,10 +2,10 @@
 //
 // A desired-access mask is the set of rights a caller requests when
 // opening a key; the kernel grants all-or-nothing and stores the granted
-// mask on the fd. The specific registry rights come from the generated
-// `peios-uapi` crate; the standard rights (DELETE, READ_CONTROL, …) and
-// the special MAXIMUM_ALLOWED are fixed MS-DTYP bit positions, defined
-// here so this crate does not have to reach across to libp-sd for them.
+// mask on the fd. Both the specific registry rights and the standard
+// rights (DELETE, READ_CONTROL, …, MAXIMUM_ALLOWED) come from the
+// generated `peios-uapi` crate — the single source of truth for the ABI
+// bit positions (the standard rights are MS-DTYP § 2.4.3).
 
 use peios_uapi as uapi;
 
@@ -37,21 +37,21 @@ impl Access {
     // --- Standard rights (bits 16–23; fixed MS-DTYP positions). ---
 
     /// Delete or hide the key.
-    pub const DELETE: Access = Access(0x0001_0000);
+    pub const DELETE: Access = Access(uapi::KACS_ACCESS_DELETE);
     /// Read the security descriptor and key metadata (query-key-info).
-    pub const READ_CONTROL: Access = Access(0x0002_0000);
+    pub const READ_CONTROL: Access = Access(uapi::KACS_ACCESS_READ_CONTROL);
     /// Modify the DACL.
-    pub const WRITE_DAC: Access = Access(0x0004_0000);
+    pub const WRITE_DAC: Access = Access(uapi::KACS_ACCESS_WRITE_DAC);
     /// Change the owner SID.
-    pub const WRITE_OWNER: Access = Access(0x0008_0000);
+    pub const WRITE_OWNER: Access = Access(uapi::KACS_ACCESS_WRITE_OWNER);
 
     // --- System / special. ---
 
     /// Read or modify the SACL (gated by SeSecurityPrivilege).
-    pub const ACCESS_SYSTEM_SECURITY: Access = Access(0x0100_0000);
+    pub const ACCESS_SYSTEM_SECURITY: Access = Access(uapi::KACS_ACCESS_ACCESS_SYSTEM_SECURITY);
     /// Request whatever the key's SD grants; the granted mask is the full
     /// allowed set computed by AccessCheck.
-    pub const MAXIMUM_ALLOWED: Access = Access(0x0200_0000);
+    pub const MAXIMUM_ALLOWED: Access = Access(uapi::KACS_ACCESS_MAXIMUM_ALLOWED);
 
     // --- Concrete convenience masks (PSD-005 §3.1). ---
 

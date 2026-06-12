@@ -26,6 +26,7 @@ use crate::value::Value;
 use crate::write::LayerWrite;
 use alloc::vec::Vec;
 use libp_errno::Errno;
+use libp_sd::SecurityInfo;
 use libp_sys::{close, eintr_retry};
 use peios_uapi as uapi;
 
@@ -250,7 +251,7 @@ impl<'a> TxnKey<'a> {
     }
 
     /// Modify the key's security descriptor within the transaction.
-    pub fn set_security(&self, info: u32, sd: &[u8]) -> Result<()> {
+    pub fn set_security(&self, info: SecurityInfo, sd: &[u8]) -> Result<()> {
         self.key.set_security_in(info, sd, self.txn_fd)
     }
 }

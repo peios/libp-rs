@@ -20,6 +20,7 @@ std = ["libp-errno/std"]
 [dependencies]
 peios-uapi = { workspace = true }
 libp-errno = { workspace = true }
+libp-sd = { workspace = true }
 libp-sys = { workspace = true }
 libp-wire = { workspace = true }
 thiserror = { workspace = true }

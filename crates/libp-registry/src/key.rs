@@ -21,6 +21,7 @@ use crate::write::LayerWrite;
 use alloc::string::String;
 use alloc::vec::Vec;
 use libp_errno::Errno;
+use libp_sd::SecurityInfo;
 use libp_sys::eintr_retry;
 use peios_uapi as uapi;
 
@@ -237,13 +238,14 @@ impl Key {
         Err(Error::Syscall(Errno::from_raw(util::NEG_ERANGE)))
     }
 
-    /// Read the key's security descriptor (binary KACS format). `info` is a
-    /// bitmask of which components to return (owner/group/DACL/SACL).
-    pub fn security(&self, info: u32) -> Result<Vec<u8>> {
+    /// Read the key's security descriptor, returning the raw self-relative
+    /// bytes — decode them with `libp_sd`. `info` selects which components
+    /// to return (owner/group/DACL/SACL).
+    pub fn security(&self, info: SecurityInfo) -> Result<Vec<u8>> {
         let mut sd: Vec<u8> = Vec::with_capacity(util::SD_CAP_HINT);
         for _ in 0..util::MAX_PROBE_ATTEMPTS {
             let mut args = uapi::reg_get_security_args::default();
-            args.security_info = info;
+            args.security_info = info.bits();
             args.sd_ptr = sd.as_mut_ptr() as u64;
             args.sd_len = sd.capacity() as u32;
             let rc = eintr_retry(|| unsafe { raw::get_security(self.fd, &mut args) });
@@ -261,7 +263,7 @@ impl Key {
 
     /// Modify the key's security descriptor (binary KACS format). SD changes
     /// are not layer-qualified — they mutate the key directly.
-    pub fn set_security(&self, info: u32, sd: &[u8]) -> Result<()> {
+    pub fn set_security(&self, info: SecurityInfo, sd: &[u8]) -> Result<()> {
         self.set_security_in(info, sd, raw::NO_TXN)
     }
 
@@ -385,9 +387,9 @@ impl Key {
         Err(Error::Syscall(Errno::from_raw(util::NEG_ERANGE)))
     }
 
-    pub(crate) fn set_security_in(&self, info: u32, sd: &[u8], txn_fd: i32) -> Result<()> {
+    pub(crate) fn set_security_in(&self, info: SecurityInfo, sd: &[u8], txn_fd: i32) -> Result<()> {
         let mut args = uapi::reg_set_security_args::default();
-        args.security_info = info;
+        args.security_info = info.bits();
         args.sd_ptr = sd.as_ptr() as u64;
         args.sd_len = sd.len() as u32;
         args.txn_fd = txn_fd;
