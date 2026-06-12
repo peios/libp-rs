@@ -1,0 +1,25 @@
+[package]
+name = "libp-registry"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Safe Rust wrappers for the Peios LCS registry (keys, values, layers, transactions)"
+
+[lib]
+name = "libp_registry"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+# Enables std-only conveniences: `From<Error> for std::io::Error` and
+# `Key::as_fd()`.
+std = ["libp-errno/std"]
+
+[dependencies]
+peios-uapi = { workspace = true }
+libp-errno = { workspace = true }
+libp-sys = { workspace = true }
+libp-wire = { workspace = true }
+thiserror = { workspace = true }

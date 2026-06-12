@@ -9,6 +9,7 @@ members = [
     "crates/libp-token",
     "crates/libp-files",
     "crates/libp-event",
+    "crates/libp-registry",
     "crates/libp-test",
 ]
 # libp-rs is the hand-written Peios userspace library for Rust — the
